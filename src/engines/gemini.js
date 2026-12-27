@@ -2,7 +2,7 @@
 // Transcribe Live session instead (config.transcribeModel): the original speech as text, no translated voice.
 // Handles: setup-config fallback, session resumption across the ~10 min connection
 // lifetime (GoAway), reconnect with backoff, and audio buffering while reconnecting
-// so no speech is lost.
+// so no speech is lost; and going back to the previous model when a new one is refused (LIVE_MODELS).
 import { EventEmitter } from 'node:events';
 import { Modality } from '@google/genai';
 import { getClient } from '../genai.js';
@@ -14,6 +14,19 @@ const client = () => ai ?? getClient(); // tests can inject their own (_setClien
 /** Test hook: inject a fake client. */
 export const _setClient = (c) => { ai = c; };
 
+/**
+ * The Live models and their paid-tier prices (pricing page, 2026-12-26): US$ per minute of streamed audio, input plus
+ * output, and per million tokens. `fallback`: the model a session goes back to when this one is refused or unavailable.
+ */
+export const LIVE_MODELS = {
+  'gemini-3.5-live-translate-preview': { min: 0.0368, in: 3.5, out: 21 },
+  'gemini-4-live-translate': { min: 0.0368, in: 3.5, out: 21, fallback: 'gemini-3.5-live-translate-preview' },
+  'gemini-3.5-transcribe-live': { min: 0.009, in: 3.5, out: 21 },
+  'gemini-transcribe-live-1': { min: 0.0064, in: 2.5, out: 15, fallback: 'gemini-3.5-transcribe-live' },
+};
+/** A model's prices; one not listed costs what its kind did before. */
+export const livePrice = (model) => LIVE_MODELS[model] || LIVE_MODELS[/transcribe/.test(model) ? 'gemini-3.5-transcribe-live' : 'gemini-3.5-live-translate-preview'];
+
 const LEVELS = ['full', 'minimal', 'bare'];
 const MAX_BUFFER_CHUNKS = 120; // 12 s of 100 ms chunks
 const CONNECT_TIMEOUT_MS = 12000; // a connect that never completes setup is retried
@@ -21,11 +34,18 @@ const DRAIN_MS = 4000; // after a reconnect, keep accepting the old session's tr
 // Only these close reasons mean "the model rejected our config" (→ retry with fewer optional fields).
 // Network drops (1006), overload (1011/1013) or quota errors must NOT strip the glossary/language config.
 const CONFIG_REJECTED = /invalid|unknown (name|field)|argument|unsupported|not supported|1007|1008/i;
+// Not the model's fault: the connection dropped or never got out, or the key itself is wrong.
+const NOT_THE_MODEL = /^(1001|1006)?$|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|api.?key/i;
+const IDLE_MS = 100_000; // Google closes a session after 120 s without audio (1008), with no GoAway
 
 export class GeminiEngine extends EventEmitter {
-  constructor({ label, target, echo = false, vocabulary = [], languageHints = [], mode = '', transcribeOnly = false }) {
+  constructor({ label, target, echo = false, vocabulary = [], languageHints = [], mode = '', transcribeOnly = false, model = '' }) {
     super();
     this.transcribeOnly = transcribeOnly;
+    this.model = model || (transcribeOnly ? config.transcribeModel : config.model);
+    this.fallback = model ? null : LIVE_MODELS[this.model]?.fallback; // a model asked for by name (comparing) stays
+    this.modelFails = 0; // connections in a row that ended with nothing heard
+    this.worked = false; // this model has transcribed something
     this.label = label;
     this.target = target;
     this.echo = echo;
@@ -71,6 +91,7 @@ export class GeminiEngine extends EventEmitter {
   restart(reason = 'restart') {
     if (this.stopped) return;
     this.#log(`restarting (${reason})`);
+    if (reason === 'stall') this.#fallBack('no words while people talk', true);
     this.#reconnect(reason, 0);
   }
 
@@ -79,6 +100,7 @@ export class GeminiEngine extends EventEmitter {
     if (this.state !== 'live' || !this.session) {
       this.buffer.push(chunk);
       if (this.buffer.length > MAX_BUFFER_CHUNKS) this.buffer.shift();
+      if (this.state === 'idle') this.#connect(); // closed by Google while the room was quiet
       return;
     }
     this.#send(chunk);
@@ -91,13 +113,14 @@ export class GeminiEngine extends EventEmitter {
   }
 
   status() {
-    return { target: this.target, echo: this.echo, state: this.state, stateSince: this.stateSince, level: LEVELS[this.level], ...this.stats };
+    return { model: this.model, target: this.target, echo: this.echo, state: this.state, stateSince: this.stateSince, level: LEVELS[this.level], ...this.stats };
   }
 
   #send(chunk) {
     if (!this.session) { this.buffer.push(chunk); return; }
     try {
       this.session.sendRealtimeInput({ audio: { data: chunk.toString('base64'), mimeType: 'audio/pcm;rate=16000' } });
+      this.sentAt = Date.now();
       this.stats.audioMs += (chunk.length / 32000) * 1000;
       if (this.transcribeOnly) this.#endAtPause(chunk);
     } catch (e) {
@@ -130,7 +153,8 @@ export class GeminiEngine extends EventEmitter {
     if (level === 'full') {
       if (this.vocabulary.length) inputTx.customVocabulary = this.vocabulary;
       if (this.languageHints.length) inputTx.languageCodes = this.languageHints;
-      if (this.mode) inputTx.mode = this.mode;
+      // SMART on this model sends the whole session's text again at every turn: captions would repeat themselves.
+      if (this.mode && !(this.mode === 'SMART' && this.model === 'gemini-transcribe-live-1')) inputTx.mode = this.mode;
     }
     // Transcribe Live: text only. Transcription carries no conversation to resume or compress, so a fresh
     // session after each ~10 min connection is enough.
@@ -140,8 +164,10 @@ export class GeminiEngine extends EventEmitter {
       outputAudioTranscription: {},
       translationConfig: { targetLanguageCode: this.target, echoTargetLanguage: this.echo },
     };
-    if (!this.transcribeOnly && level !== 'bare') cfg.sessionResumption = this.handle ? { handle: this.handle } : {};
-    if (!this.transcribeOnly && level === 'full') cfg.contextWindowCompression = { slidingWindow: {} };
+    // Gemini 4 Live Translate refreshes its connections itself: Google says neither of these is needed.
+    const keep = !this.transcribeOnly && this.model !== 'gemini-4-live-translate';
+    if (keep && level !== 'bare') cfg.sessionResumption = this.handle ? { handle: this.handle } : {};
+    if (keep && level === 'full') cfg.contextWindowCompression = { slidingWindow: {} };
     if (level === 'full' && config.vadSilenceMs > 0) {
       cfg.realtimeInputConfig = { automaticActivityDetection: { silenceDurationMs: config.vadSilenceMs, endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH' } };
     }
@@ -152,26 +178,35 @@ export class GeminiEngine extends EventEmitter {
     const gen = ++this.gen;
     const resuming = !!this.handle;
     this.connectAt = Date.now();
-    this.emit('debug', `connecting to ${this.transcribeOnly ? config.transcribeModel : config.model} (${resuming ? 'resuming the last session' : 'new session'}, ${this.transcribeOnly ? 'transcription only' : `speech translated to ${this.target}`}, '${LEVELS[this.level]}' setup)`);
+    this.emit('debug', `connecting to ${this.model} (${resuming ? 'resuming the last session' : 'new session'}, ${this.transcribeOnly ? 'transcription only' : `speech translated to ${this.target}`}, '${LEVELS[this.level]}' setup)`);
     this.#setState(resuming ? 'resuming' : 'connecting');
     this.setupOk = false;
+    this.heardHere = false;
+    this.connError = '';
+    this.sentAt = Date.now();
     // A handshake that hangs (blocked network, server never sends setupComplete) must not stall the room.
     clearTimeout(this.connectTimer);
     this.connectTimer = setTimeout(() => {
       if (gen === this.gen && !this.setupOk && !this.stopped) {
         this.stats.lastError = `connect timeout (${CONNECT_TIMEOUT_MS / 1000}s)`;
         this.#log(`no setup after ${CONNECT_TIMEOUT_MS / 1000}s → retrying`);
+        this.#fallBack(this.stats.lastError);
         this.#reconnect('connect timeout');
       }
     }, CONNECT_TIMEOUT_MS);
     try {
       const session = await client().live.connect({
-        model: this.transcribeOnly ? config.transcribeModel : config.model,
+        model: this.model,
         config: this.#buildConfig(),
         callbacks: {
           onopen: () => {},
           onmessage: (m) => (gen === this.gen ? this.#onMessage(m) : gen === this.drainGen && this.#onDrain(m)),
-          onerror: (e) => gen === this.gen && this.#fail(e?.error || e),
+          onerror: (e) => {
+            if (gen !== this.gen) return;
+            const err = e?.error || e;
+            this.connError = err?.message || String(err); // a refused handshake closes as a plain 1006: this says why
+            this.#fail(err);
+          },
           onclose: (e) => gen === this.gen && this.#onClose(e, resuming),
         },
       });
@@ -184,6 +219,7 @@ export class GeminiEngine extends EventEmitter {
       if (gen !== this.gen) return;
       clearTimeout(this.connectTimer);
       this.#fail(e);
+      if (this.#fallBack(e?.message || String(e))) return this.#connect();
       this.#scheduleRetry();
     }
   }
@@ -222,6 +258,10 @@ export class GeminiEngine extends EventEmitter {
     const sc = m.serverContent;
     if (!sc) return;
     if (!this.setupOk) this.#onSetup();
+    if (sc.interimInputTranscription?.text || sc.inputTranscription?.text) {
+      this.heardHere = this.worked = true;
+      this.modelFails = 0;
+    }
     if (sc.interimInputTranscription?.text) {
       const t = sc.interimInputTranscription;
       this.stats.interim = (this.stats.interim || 0) + 1;
@@ -277,6 +317,23 @@ export class GeminiEngine extends EventEmitter {
     return text;
   }
 
+  /**
+   * The model was refused, or keeps failing with nothing heard: go on with the one before it, with the full setup
+   * (glossary included), for as long as this session lasts. At once if it never worked here; a model that did gets one
+   * more try. True when it switched.
+   */
+  #fallBack(reason, now = false) {
+    if (!this.fallback || NOT_THE_MODEL.test(reason)) return false;
+    if (++this.modelFails < 2 && this.worked && !now) return false;
+    this.#log(`${this.model} refused or unavailable (${reason}) → using ${this.fallback}`);
+    this.model = this.fallback;
+    this.fallback = null;
+    this.level = 0;
+    this.handle = null;
+    this.setupFails = this.resumeFails = 0;
+    return true;
+  }
+
   #onClose(e, wasResuming) {
     this.session = null;
     if (this.stopped) return;
@@ -284,6 +341,9 @@ export class GeminiEngine extends EventEmitter {
     const code = Number(e?.code) || 0;
     const reason = `${e?.code ?? ''} ${e?.reason ?? ''}`.trim();
     this.emit('debug', `connection closed${reason ? ` (${reason})` : ''}${this.setupOk ? '' : ' before it was ready'}`);
+    // Google closed a quiet session: not an error. The next audio opens a new one (sendAudio).
+    if (code === 1008 && (/inactiv/i.test(reason) || (this.setupOk && Date.now() - this.sentAt > IDLE_MS))) return this.#setState('idle');
+    if (!this.heardHere && (!this.setupOk || e?.reason) && this.#fallBack(this.connError || reason)) return this.#connect();
     const transient = code === 1006 || code === 1001 || code === 1011 || code === 1013 || /429|quota|RESOURCE_EXHAUSTED|unavailable|overloaded|deadline/i.test(reason);
     if (!this.setupOk) {
       if (wasResuming) {
@@ -293,7 +353,7 @@ export class GeminiEngine extends EventEmitter {
           this.handle = null;
           this.resumeFails = 0;
         }
-      } else if (!transient && this.level < LEVELS.length - 1 && (CONFIG_REJECTED.test(reason) || (reason && ++this.setupFails >= 3))) {
+      } else if (!transient && !this.fallback && this.level < LEVELS.length - 1 && (CONFIG_REJECTED.test(reason) || (reason && ++this.setupFails >= 3))) {
         this.level++;
         this.setupFails = 0;
         this.#log(`setup rejected (${reason}); retrying with '${LEVELS[this.level]}' config`);

@@ -142,7 +142,7 @@ test('a text-mode room uses Transcribe Live: captions, no 🎧 voice, its own pr
   assert.equal(connects[0].model, 'gemini-3.5-transcribe-live');
   assert.match(st.history('orig').map((s) => s.text).join(' '), /Hello everyone/);
   // ~2 s of streaming at $0.009/min, never Live Translate's $0.0368/min
-  assert.ok(live > 0 && live <= (3 * 0.009) / 60, `live cost ${live}`);
+  assert.ok(live > 0 && live <= (3 * 0.009) / 60 + 1e-9, `live cost ${live}`);
 
   const hybrid = new Stage({ id: 'hy', name: 'hy', source: 'en', targets: ['es'], translation: 'hybrid', vocabulary: [], title: '' }, { glossary, store });
   assert.equal(hybrid.transcribeOnly, false, 'live/hybrid keep Live Translate for the translated voice');

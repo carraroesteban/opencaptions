@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { config } from './config.js';
 import { Chunker, rms } from './audio.js';
 import { CaptionTrack, continueText, lowerWords, namesIn } from './captions.js';
-import { GeminiEngine } from './engines/gemini.js';
+import { GeminiEngine, livePrice } from './engines/gemini.js';
 import { MockEngine } from './engines/mock.js';
 import { LocalEngine } from './engines/local.js';
 import { AppleEngine } from './engines/apple.js';
@@ -22,9 +22,6 @@ const EMA = (prev, v, a = 0.3) => (prev == null ? v : prev * (1 - a) + v * a);
 const dbfs = (r) => (r > 0 ? `${(20 * Math.log10(r)).toFixed(0)} dBFS` : 'no signal');
 /** What the music detector measured over the last 2 s (src/voice.js), next to the limits it judges by. */
 const heard = (f) => (f ? `brightness spread ${f.spread.toFixed(2)} (music < ${MUSIC_BELOW}, voice > ${VOICE_ABOVE}), loudness swing ${f.swing.toFixed(2)} (music < ${SWING_BELOW}), flux ${f.flux.toFixed(2)} (music < ${FLUX_BELOW}), ${dbfs(Math.sqrt(f.energy))}` : 'not measured yet');
-// Gemini paid tier per minute of streamed audio (pricing page, 2026-10-09). Live Translate: $0.0053 input +
-// $0.0315 output audio. Transcribe Live (TRANSCRIBE_MODEL): $0.005 input + $0.004 output text.
-const USD_PER_SESSION_MIN = { translate: 0.0368, transcribe: 0.009 };
 
 /** "Ana Pérez, Ben Cho y Eva" → ['Ana Pérez', 'Ben Cho', 'Eva'] (agenda speaker fields list several people). */
 export const speakersOf = (s) => String(s || '').split(/\s*(?:[,;&/]|\s+(?:y|and|e)\s+)\s*/).map((n) => n.trim()).filter((n) => n.length > 1 && n.length <= 60);
@@ -61,6 +58,7 @@ export class Stage extends EventEmitter {
     this.costUsd = 0;
     this.mtUsdDone = 0; // spend of translators already replaced, so the room's cost never goes down
     this.viewers = 0;
+    this.readers = new Map(); // each screen or phone connected → the caption channels it shows (src/server.js onView)
     // Phones playing the room's own sound (assistive listening, src/server.js): the room's audio as it comes in.
     this.soundListeners = new Set();
     this.logs = [];
@@ -501,17 +499,29 @@ export class Stage extends EventEmitter {
         to: t,
         vocabulary: this.#vocabulary(),
         onPartial: (out) => {
-          if (q.detached) return; // the speaker switched to this language meanwhile
+          if (q.detached || this.route[t] === 'pass') return; // the speaker switched to this language meanwhile
           this.#markLatency(t, out);
-          tracks[t]?.replace(out, { lang: t });
+          tracks[t]?.replace(out, { lang: t, start: q.startAt });
+        },
+        // Overlay, projector, embeds and phones all connect as readers; connectors and exports only use finished sentences.
+        wantPartial: () => [...this.readers.values()].some((chs) => chs.includes(t)),
+        // Nobody is reading: the sentence still starts when its first provisional translation would have shown.
+        onSkip: () => {
+          const wait = q.stats.avgMs ?? 600; // no request timed yet: a usual one (docs/latency.md)
+          this.#markLatency(t, q.buf, wait);
+          q.startAt ??= tracks[t]?.clock() + wait;
         },
         onFinal: (out) => {
           this.#markLatency(t, out);
+          const start = q.startAt;
+          q.startAt = undefined;
           if (this.#macVoice() && this.audioLangs.includes(t)) {
             (this.voices[t] ??= appleVoice(t, (pcm) => this.emit('audio', t, pcm), (m) => this.log('warn', `voice ${t}: ${m}`))).say(out);
           }
           if (q.detached) { tracks[t]?.finishDetached(q.detached, out, t); q.detached = null; clearTimeout(q.detachedTimer); return; }
-          tracks[t]?.replace(out, { final: true, lang: t });
+          // The speaker switched to this language before any of it was shown: its own caption, not over their words.
+          if (this.route[t] === 'pass') { const end = tracks[t].clock(); tracks[t].addFinal({ id: `${t}-late-${Date.now().toString(36)}`, text: out, start: Math.min(start ?? end, end), end, lang: t }); return; }
+          tracks[t]?.replace(out, { final: true, lang: t, start });
         },
         onError: (m) => this.log('warn', `translate → ${t}: ${m}`),
         // The primary Live session already translates into this language: use it while text MT is throttled.
@@ -525,9 +535,9 @@ export class Stage extends EventEmitter {
     }
   }
 
-  #markLatency(target, text) {
+  #markLatency(target, text, ahead = 0) {
     if (this.onset?.tr.has(target) && text.trim()) {
-      this.lat.tr[target] = EMA(this.lat.tr[target], Date.now() - this.onset.at);
+      this.lat.tr[target] = EMA(this.lat.tr[target], Date.now() + ahead - this.onset.at);
       this.onset.tr.delete(target);
     }
   }
@@ -793,7 +803,7 @@ export class Stage extends EventEmitter {
     this.#countTalk(now);
     // Cost: every open Gemini session is billed for streamed audio (input + generated output); simulated captions are free.
     if (this.engines.size && !this.gated && config.engine === 'gemini') {
-      const usd = (USD_PER_SESSION_MIN[this.transcribeOnly ? 'transcribe' : 'translate'] / 60) * this.engines.size;
+      const usd = [...this.engines.values()].reduce((a, e) => a + livePrice(e.model).min / 60, 0); // the model in use, after a fallback too
       this.costUsd += usd;
       spend(usd);
     }

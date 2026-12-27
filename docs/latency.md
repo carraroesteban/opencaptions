@@ -67,7 +67,7 @@ flowchart LR
 | Server processing (relay, silence gate, fan-out) | < 5 ms | The event-loop lag on the dashboard shows it. It stays near zero. |
 | Server → Gemini network | 20–200 ms | Distance to Google's edge |
 | **Speech recognition inside the model** | **2–3 s** | The model. It waits for enough context to commit to words. |
-| Translation | Waits for the sentence to end (or a provisional update every `MT_PARTIAL_MS`), plus 0.4–1 s per request | `MT_PARTIAL_MS`, sentence length, provider load |
+| Translation | Waits for the sentence to end (or a provisional update every `MT_PARTIAL_MS`, in the languages someone is reading), plus 0.4–1 s per request | `MT_PARTIAL_MS`, sentence length, provider load |
 | Server → viewers | 10–150 ms | Viewer network |
 
 The model's recognition time is about 80% of the total. That's why hardware and operating system don't matter here. The server's CPU sits under a few percent per room.
@@ -103,6 +103,17 @@ In `text` mode (the default) each room keeps one Gemini Live session open, and t
 | Captions while text translation is rate-limited | that language waits | Live Translate's own translation fills in for the first language |
 
 Prices from Google's pricing page of 9 October 2026. Both take the same glossary and language hint. Transcribe Live connections last about 10 minutes; the app opens a fresh one each time and holds the audio meanwhile. `live` and `hybrid` rooms always use Live Translate: they need its voice.
+
+**Newer models.** Google released a successor to each in December 2026. Neither is the default: nobody has compared them with real audio here yet.
+
+| | `TRANSCRIBE_MODEL=gemini-transcribe-live-1` | `GEMINI_MODEL=gemini-4-live-translate` |
+|---|---|---|
+| Replaces | `gemini-3.5-transcribe-live` | `gemini-3.5-live-translate-preview` |
+| Cost per room-hour of speech | about US$ 0.38 (US$ 0.0038 per minute in, 0.0026 out) | the same, about US$ 2.21 |
+| What Google says | a drop-in upgrade, faster at the end of a turn, better with noise | first translation in under 2 s, sessions of up to 60 minutes |
+| Different here | `TRANSCRIPTION_MODE=SMART` is ignored: this model then repeats the whole talk at every turn | |
+
+If Google refuses the new model, or it keeps failing or hears nothing while people talk, the room goes on with the 3.5 one until its session closes, and the room's log says "refused or unavailable". Prices from Google's pricing page of 26 December 2026. Compare them with your key before switching: `npm run compare-transcribe -- --new`.
 
 To choose, open the dashboard's **Settings → AI → Speech model**: **Captions only** (Transcribe Live) or **Captions + translated voice** (Live Translate). Running rooms reconnect with it at once (captions pause a few seconds; the dashboard asks first while a room is live), the choice is kept in `data/setup.json` and **History** can undo it. Or fix it in `.env`, and the dashboard then shows it without letting anyone change it:
 
@@ -151,7 +162,7 @@ Try one change at a time and compare the dashboard latency over a few minutes of
 ## Measure it yourself
 
 - **One room:** `npm run check` prints time-to-first-text for a 25-second sample. In local mode, `npm run local -- --check` prints word error rate and how far the captions trail the speaker.
-- **Live Translate vs Transcribe Live:** `npm run compare-transcribe` plays the bundled talks (English, Spanish, and `samples/tor-talk.wav` if it's there) through both models at once in real time. For each, it prints the words right against the talk's script, the delay from speech to first caption, the language reported per piece, and the cost per hour from the usage Google reports. It takes about 5 minutes and costs about US$ 0.25. The report goes to `data/transcribe-compare-*.json`.
+- **Live Translate vs Transcribe Live:** `npm run compare-transcribe` plays the bundled talks (English, Spanish, and `samples/tor-talk.wav` if it's there) through both models at once in real time. For each, it prints the words right against the talk's script, the delay from speech to first caption, the language reported per piece, and the cost per hour from the usage Google reports. It takes about 5 minutes and costs about US$ 0.25. With `-- --new` it plays them through Google's newer models too, four at once (about US$ 0.45), and `-- --models <a,b>` compares the ones you name. The report goes to `data/transcribe-compare-*.json`.
 - **Live:** open `/demo.html?mode=mic`, speak and read the delay shown on screen.
 - **Many rooms at once, with real talks:**
 

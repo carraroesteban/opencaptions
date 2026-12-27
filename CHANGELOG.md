@@ -11,11 +11,19 @@ All notable changes to this project are documented in this file. The format foll
 - **Agenda times in the event's time zone, and yours in brackets.** The audience pages (next talk, back from a break, transcripts) and the dashboard's agenda show the event's time; someone opening them from another time zone also sees their own: "23:00 (19:00 your time)".
 - **When the audience pages open and close.** **Settings → Event → When the audience pages open** takes an opening and a closing date and time, with a message for before ("Live captions will show here when the event starts") and one for after ("Thanks for being part of it!"), each your own text or a standard one in the reader's language. Before and after, the home page shows the message (and the start time) instead of the rooms; a room's QR leads there. At the opening time the rooms show by themselves, and a phone that scanned a room's QR goes on to that room. The crew, signed in, still gets in to test.
 - **The agenda updates itself from Sessionize or a calendar.** **Agenda → Import → Update automatically** reads the link again every 10 minutes and saves what changed (talks moved, renamed or added), recorded in History like any agenda. A link that can't be read keeps the agenda as it was, and the switch says when it last checked and what went wrong.
+- **Google's newer speech models, to try.** `GEMINI_MODEL=gemini-4-live-translate` (same price; Google says its first translation comes in under 2 s) and `TRANSCRIBE_MODEL=gemini-transcribe-live-1` (about US$ 0.38 per room-hour instead of 0.54). If Google refuses one or it isn't available for your key, the room goes on with the 3.5 model by itself, and its log says so. The defaults don't change: `npm run compare-transcribe -- --new` plays the sample talks through the four models with your key (about 5 minutes and US$ 0.45). [Which speech model](docs/latency.md#which-speech-model)
+
+### Changed
+
+- **No provisional translations for languages nobody is reading.** While a sentence is being spoken, only the languages open on a phone, the projector, the overlay or an embedded page get provisional translations. Every finished sentence is still translated into every language, so transcripts, exports, connectors and webhooks are the same; the dashboard's preview of a language nobody reads moves a sentence at a time.
+- **The same question asked again within 45 seconds** about the same talk (or the same event) gets the same answer, without asking the AI again.
 
 ### Fixed
 
 - **Back-to-back talks now switch on their own.** A room used to move on to the agenda's next talk only after 30 s of silence, and gave up after 45 minutes. When speakers and the host handed over without a break, the room stayed on the first talk. Now, once the next talk's start time has passed, the room switches at the first 2-second pause. With no pause, it switches anyway after 5 minutes (**Settings → Event → Moving on to the next talk**: 2, 5, 10 or 15 minutes, or never without a pause; `AGENDA_FORCE_MIN` and `AGENDA_PAUSE_SEC` in `.env`).
 
+- **A quiet room no longer reconnects to Gemini for nothing.** Google closes a session after 2 minutes without sound; the room took it for a dropped connection, opened another one and showed "AI reconnecting". Now it waits, and the next words open a new session, with nothing lost.
+- **A speaker who switches language** just after a sentence whose translation wasn't on screen yet no longer has their next words replaced by it: the translation gets its own caption.
 - **Time zones browsers name differently than the server** (Asia/Kolkata, Europe/Kyiv) were refused by the setup wizard.
 - **An imported break for every room** no longer shows up in the preview as a room that doesn't exist ("*").
 
