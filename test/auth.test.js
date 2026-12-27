@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { stop } from './helpers/stop.js';
 
 const PORT = 14000 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -77,7 +78,7 @@ before(async () => {
   // The crew password is generated (CREW_TOKEN empty): read it where the server keeps it.
   crewPassword = JSON.parse(fs.readFileSync(path.join(dataDir, 'secrets.json'), 'utf8')).crewToken;
 });
-after(() => { srv?.kill(); idp?.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); idp?.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 let crewPassword = CREW;
 let out = ''; // the server's output
 

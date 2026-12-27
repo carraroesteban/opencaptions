@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { Zip, ZipTooLarge, crc32, safeName } from '../src/zip.js';
+import { stop } from './helpers/stop.js';
 
 const PORT = 22800 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -159,7 +160,7 @@ before(async () => {
   // The personal room exists in event mode too (its captions are private there): created as Just for me does.
   assert.equal((await call('POST', '/api/stages', { id: 'me', name: 'Just for me', targets: ['en'] })).status, 200);
 });
-after(() => { srv?.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 const EVENT_FILES = [
   'Main Stage/2026-10-07 14.05 Opening the future of AI/en.srt', 'Main Stage/2026-10-07 14.05 Opening the future of AI/en.txt', 'Main Stage/2026-10-07 14.05 Opening the future of AI/en.vtt',

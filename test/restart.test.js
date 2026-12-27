@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { ffmpegBin } from '../src/pull.js';
+import { stop } from './helpers/stop.js';
 
 const PORT = 20800 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -62,7 +63,7 @@ before(async () => {
 });
 
 after(async () => {
-  for (const p of kids) p.kill();
+  await Promise.all(kids.map(stop));
   await stopServer();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });

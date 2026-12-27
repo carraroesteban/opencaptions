@@ -9,6 +9,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import { config } from '../src/config.js';
 import { SlideDeck, cleanSlideText, slideForViewer, readSlide, _setClient, MAX_SLIDE_BYTES, isJpeg } from '../src/slides.js';
+import { stop } from './helpers/stop.js';
 
 const jpeg = (n = 100, fill = 0) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(n, fill)]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -80,7 +81,7 @@ before(async () => {
   }
   throw new Error('server did not start');
 });
-after(() => { srv?.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 test('a slide from the room reaches phones at once, then with its text in their language; the picture is served', async () => {
   const view = new WebSocket(`ws://127.0.0.1:${PORT}/ws/view?stage=main&langs=es`);

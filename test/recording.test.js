@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { stop } from './helpers/stop.js';
 
 const { splitLine, cutPieces, buildCues, sentences, placeTranslation, parseTime, geminiSegments, estimate, speechThreshold, MAX_CHARS } = await import('../src/recording.js');
 const { withAsrSlot } = await import('../src/local/asr.js');
@@ -231,7 +232,7 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 100));
   }
 });
-after(() => { srv?.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(tmpDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(tmpDir, { recursive: true, force: true }); });
 
 test('recording API: admin only', async () => {
   assert.equal((await json('POST', '/api/recordings', { name: 'a.wav', size: 10 }, '')).status, 401);

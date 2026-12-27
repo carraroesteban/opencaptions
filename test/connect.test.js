@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Tunnel } from '../src/tunnel.js';
+import { stop } from './helpers/stop.js';
 
 const GOOD = 'AIzaGOODgoodGOODgoodGOODgoodGOODgood123';
 // AI Studio's keys since May 2026 ("auth keys"): AQ. and about 53 characters.
@@ -43,7 +44,7 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 100));
   }
 });
-after(() => { srv?.kill(); google?.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); google?.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 test('without a key, captions are simulated and the dashboard says so', async () => {
   const s = (await api('GET', '/api/setup')).body;

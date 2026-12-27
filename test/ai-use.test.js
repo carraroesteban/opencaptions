@@ -7,12 +7,14 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { stop } from './helpers/stop.js';
 
 const servers = [];
-after(() => { for (const s of servers) s.kill(); });
+after(() => Promise.all(servers.map(stop)));
 
+let nextPort = 13600 + Math.floor(Math.random() * 380); // one after another: these servers all stay up until the end
 async function start(env, setup) {
-  const port = 13600 + Math.floor(Math.random() * 398);
+  const port = nextPort++;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-ai-'));
   if (setup) fs.writeFileSync(path.join(dir, 'setup.json'), JSON.stringify(setup));
   const srv = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(port), ENGINE: 'mock', DATA_DIR: dir, ADMIN_TOKEN: 't', INGEST_TOKEN: 't', PUBLIC_URL: '', GEMINI_API_KEY: '', ...env }, stdio: 'ignore' });
