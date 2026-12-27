@@ -18,7 +18,7 @@ import { Failover } from './failover.js';
 import { LocalMode } from './local/mode.js';
 import { checkKey, saveKey, keyInfo, looksLikeKey, readSecret, saveSecret } from './aikey.js';
 import { textApiOn, textApiInfo, checkTextApi, saveTextApi, looksLikeUrl } from './textapi.js';
-import { startChecks, checkNow, updateInfo, installUpdate, RESTART } from './updates.js';
+import { startChecks, checkNow, updateInfo, installUpdate, RESTART, BUILD, buildLabel } from './updates.js';
 import { Tunnel, tunnelOrigin } from './tunnel.js';
 import * as tty from './tty.js';
 import { Alerts, publicConfig, mergeChannels } from './alerts.js';
@@ -79,12 +79,13 @@ function validateStage(def) {
   if (def.roomSoundMax !== undefined && !(Number.isInteger(def.roomSoundMax) && def.roomSoundMax >= 1 && def.roomSoundMax <= 5000)) throw new Error('roomSoundMax: 1-5000 listeners');
 }
 
-function addStage(def) {
+// resume: the server is starting, so the room goes on with the talk it was on.
+function addStage(def, { resume = false } = {}) {
   def = normalizeStage(def);
   validateStage(def);
   if (stages.has(def.id)) throw new Error(`stage ${def.id} exists`);
   if (stages.size >= MAX_STAGES) throw new Error(`MAX_STAGES (${MAX_STAGES}) reached`);
-  const st = new Stage(def, { glossary, store, schedule });
+  const st = new Stage(def, { glossary, store, schedule, resume });
   // The dashboard's log covers the rooms it lists: the personal room's log has its talk titles and corrected captions.
   // (No dashboard is connected yet while the saved rooms load.)
   st.on('log', (entry) => { if (admins.size && visibleStages().includes(st)) broadcastAdmin({ type: 'log', ...entry }); });
@@ -167,7 +168,7 @@ if (!transcribeFixed && typeof setup.transcribeModel === 'string') config.transc
 const speechModel = () => (config.transcribeModel ? 'transcribe' : 'translate');
 let integrations = null; // created once the rooms exist (below)
 let switchers = null; // vMix / OBS break scenes (src/switcher.js)
-for (const def of initial) addStage(def);
+for (const def of initial) addStage(def, { resume: true });
 switchers = new Switchers({ stages });
 const linkBase = () => config.publicUrl || lanUrl() || `http://localhost:${config.port}`;
 integrations = new Integrations({
@@ -1916,6 +1917,7 @@ function snapshot() {
     ai: keyInfo(),
     aiNow: aiNow(),
     budget: budgetInfo(), // hosted test instances: this week's AI spend and its cap (BUDGET_USD_WEEK)
+    build: BUILD, // version, commit and date of what's running (not on /healthz: that one is public)
     update: updatesOn() ? updateInfo() : null,
     publicUrl: config.publicUrl, // '' = none: QR codes use the address the page was opened with
     setupDone: !!setup.done,
@@ -2250,7 +2252,7 @@ server.listen(config.port, config.host, () => {
   if (savedTunnel && ['quick', 'token'].includes(savedTunnel.mode)) startTunnel(savedTunnel.mode, savedTunnel.host || '');
   const local = `${tls ? 'https' : 'http'}://localhost:${config.port}`;
   const shared = config.publicUrl || lanUrl() || local;
-  console.log(`\n${tty.title(config.event.named ? config.event.name : '')} ${tty.c.gray(`v${VERSION}`)}\n`);
+  console.log(`\n${tty.title(config.event.named ? config.event.name : '')} ${tty.c.gray(buildLabel())}\n`);
   tty.ok(`Ready on ${tty.c.bold(local)}`);
   console.log('');
   const ai = config.engine === 'gemini' ? `Gemini ${tty.c.gray(`· ${config.model}${config.transcribeModel ? ` · ${config.transcribeModel} (text mode)` : ''}`)}`

@@ -96,6 +96,21 @@ export class Store {
       .sort((a, b) => b.startedAt - a.startedAt);
   }
 
+  /** The talk a room was on when the server stopped, if it was saved less than withinMs ago (as its meta.json has it). */
+  lastTalk(stage, withinMs) {
+    const d = path.join(this.dir, safe(stage));
+    if (!this.enabled || !fs.existsSync(d)) return null;
+    for (const id of fs.readdirSync(d).sort().reverse()) { // ids are start times: newest first
+      try {
+        const { stage: _stage, languages: _languages, ...talk } = JSON.parse(fs.readFileSync(path.join(d, id, 'meta.json'), 'utf8'));
+        if (talk.source === 'recording') continue; // a transcribed file, never live
+        const saved = Math.max(...['meta.json', 'captions.jsonl'].map((f) => fs.statSync(path.join(d, id, f), { throwIfNoEntry: false })?.mtimeMs ?? 0));
+        return Date.now() - saved < withinMs ? talk : null;
+      } catch { /* a damaged or stray folder */ }
+    }
+    return null;
+  }
+
   /** Rename a saved talk (its title and who gave it). Returns false if there was none. */
   retitle(stage, talkId, { title, speaker }) {
     const mf = path.join(this.#talkDir(stage, talkId), 'meta.json');

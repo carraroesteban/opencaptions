@@ -1,6 +1,8 @@
 // "A new version is available": at start and once a day the server asks GitHub which release is the latest. The
 // request carries nothing about this install (no version, no ID, no event), and when GitHub can't be reached it stays
-// quiet and tries again the next day. Off with UPDATE_CHECK=0 or in Settings.
+// quiet and tries again the next day. Off with UPDATE_CHECK=0 or in Settings. A Docker container asks GitHub's image
+// registry (ghcr.io) too, just as anonymously: which commit is the newest image, and when it was built? Images are
+// published more often than versions, so there the builds are compared, not only the version numbers.
 //
 // "Update now" (only when someone clicks it): the Mac and Windows apps, and `npm run app`, run the server under
 // scripts/start.js. There the new release's files are put over this copy's (settings, passwords and transcripts live
@@ -10,13 +12,33 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); // not from config.js: package-desktop.js imports this file
 const REPO = 'carraroesteban/opencaptions';
 export const CURRENT = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const IMAGE = `ghcr.io/${REPO}`;
+/**
+ * The build that's running. A Docker image carries its commit and build date (Dockerfile; the docker workflow sets
+ * them), a copy of the code asks git (the date is the commit's). commit '' = not known, and that's what gets shown.
+ * @returns {{ version: string, commit: string, date: string }}
+ */
+export function buildInfo({ env = process.env, root = ROOT } = {}) {
+  let commit = env.OC_COMMIT || '', date = env.OC_BUILD_DATE || '';
+  if (!commit && !env.OC_DOCKER && fs.existsSync(path.join(root, '.git'))) {
+    try {
+      [commit, date] = execFileSync('git', ['log', '-1', '--format=%H %cI'], { cwd: root, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(' ');
+    } catch { /* no git here, or a folder it doesn't trust */ }
+  }
+  if (!/^[0-9a-f]{7,40}$/.test(commit)) return { version: CURRENT, commit: '', date: '' };
+  return { version: CURRENT, commit, date: Number.isNaN(Date.parse(date)) ? '' : new Date(date).toISOString() };
+}
+export const BUILD = buildInfo();
+/** For the startup log: "v1.2.3 · build abc1234 · 2026-11-20". */
+export const buildLabel = (b = BUILD) => [`v${b.version}`, b.commit ? `build ${b.commit.slice(0, 7)}` : 'build unknown', b.date.slice(0, 10)].filter(Boolean).join(' · ');
+
 /** The server's exit code that asks scripts/start.js to start it again. */
 export const RESTART = 75;
 // What the app needs at run time (the desktop downloads ship these, scripts/package-desktop.js): no tests, docs or website.
@@ -39,9 +61,31 @@ export function newer(a, b) {
 let latest = ''; // the latest release's version, '' until GitHub answers
 let whatsNew = ''; // its release notes, as GitHub has them (plain text for the dashboard and the apps' dialogs)
 let latestShell = 0; // its deploy/desktop/shell.json: the native app (window, launcher) the release expects
+/** @type {{ commit: string, date: string } | null} the newest published Docker image, null until the registry answers */
+let image = null;
+
+/** Ask the image registry which build `latest` is, from the labels the docker workflow puts on it. */
+async function checkImage(timeoutMs) {
+  try {
+    const get = async (url, headers) => {
+      const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+      if (!r.ok) throw new Error(`${r.status}`);
+      return /** @type {any} */ (await r.json());
+    };
+    const { token } = await get(`https://ghcr.io/token?scope=repository:${REPO}:pull`, {}); // anyone's: no account involved
+    const registry = (what, accept) => get(`https://ghcr.io/v2/${REPO}/${what}`, { authorization: `Bearer ${token}`, accept });
+    const index = await registry('manifests/latest', 'application/vnd.oci.image.index.v1+json');
+    // The first platform, whatever this computer is: they're built together, from the same commit.
+    const manifest = await registry(`manifests/${index.manifests[0].digest}`, 'application/vnd.oci.image.manifest.v1+json');
+    const { Labels: labels } = (await registry(`blobs/${manifest.config.digest}`, '*/*')).config;
+    const commit = labels['org.opencontainers.image.revision'], date = new Date(labels['org.opencontainers.image.created']).toISOString();
+    if (/^[0-9a-f]{40}$/.test(commit)) image = { commit, date }; // only a commit goes into links
+  } catch { /* offline, or a strange answer: what was known stays */ }
+}
 
 /** Ask GitHub once. Failures (offline, rate limit, a strange answer) keep what was known before. */
-export async function checkNow({ timeoutMs = 5000 } = {}) {
+export async function checkNow({ timeoutMs = 5000, docker = !!process.env.OC_DOCKER, build = BUILD } = {}) {
+  if (docker && build.commit) await checkImage(timeoutMs);
   try {
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(timeoutMs) });
     const rel = /** @type {any} */ (r.ok ? await r.json() : {});
@@ -63,7 +107,15 @@ export function startChecks(enabled) {
   const tick = () => { if (enabled()) checkNow(); };
   tick();
   setInterval(tick, 24 * 3600_000).unref();
+  // A container often starts with its computer, before the network: until the registry has answered once, ask again.
+  if (process.env.OC_DOCKER && BUILD.commit) setInterval(() => { if (enabled() && !image) checkImage(5000); }, 600_000).unref();
 }
+
+// The `docker run` line of docs/deployment.md. Stopped, not killed: the server finishes the captions in progress.
+const DOCKER_RUN = `docker pull ${IMAGE}:latest
+docker stop opencaptions
+docker rm opencaptions
+docker run -d --name opencaptions --restart unless-stopped -p 127.0.0.1:8080:8080 -v opencaptions-data:/app/data -v opencaptions-config:/app/config ${IMAGE}:latest`;
 
 const isGit = () => fs.existsSync(path.join(ROOT, '.git'));
 const writable = (dir) => { try { fs.accessSync(dir, fs.constants.W_OK); return true; } catch { return false; } };
@@ -73,22 +125,27 @@ const writable = (dir) => { try { fs.accessSync(dir, fs.constants.W_OK); return 
  * "Update now" button (started by scripts/start.js, which starts the new version). Otherwise a Docker container or a
  * copy of the code gets the command, anything else the download for this computer. app: the download, when the
  * release also changes the native app around the files (OC_SHELL, set by the Mac app and the Windows launcher), which
- * "Update now" can't replace.
+ * "Update now" can't replace. docker: how to update a container, and which build the newer image is (null when only
+ * the release number is known: an image that doesn't say its build, or the registry didn't answer).
  */
-export function updateInfo({ platform = process.platform, docker = !!process.env.OC_DOCKER, git = isGit(), supervised = !!process.env.OC_SUPERVISED, shell = process.env.OC_SHELL } = {}) {
-  if (!latest || !newer(latest, CURRENT)) return null;
+export function updateInfo({ platform = process.platform, docker = !!process.env.OC_DOCKER, git = isGit(), supervised = !!process.env.OC_SUPERVISED, shell = process.env.OC_SHELL, build = BUILD } = {}) {
+  const release = !!latest && newer(latest, CURRENT);
+  const img = docker && build.commit && build.date ? image : null;
+  const newImage = !!img && !img.commit.startsWith(build.commit) && img.date > build.date;
+  if (img ? !newImage : !release) return null;
   const tag = `v${latest}`;
   const file = platform === 'darwin' ? 'OpenCaptions-mac.zip' : platform === 'win32' ? 'OpenCaptions-windows.zip' : '';
   const canUpdate = supervised && !docker && writable(ROOT);
   const url = file ? `https://github.com/${REPO}/releases/download/${tag}/${file}` : `https://github.com/${REPO}/releases/tag/${tag}`;
   return {
-    version: latest,
-    notes: `https://github.com/${REPO}/releases/tag/${tag}`,
-    whatsNew,
+    version: release ? latest : CURRENT,
+    notes: release ? `https://github.com/${REPO}/releases/tag/${tag}` : `https://github.com/${REPO}/commits/${img?.commit}`,
+    whatsNew: release ? whatsNew : '',
     canUpdate,
-    command: canUpdate ? '' : docker ? 'docker compose up -d' : git ? 'git pull && npm ci --omit=dev' : '',
+    command: canUpdate ? '' : docker ? 'docker compose pull\ndocker compose up -d' : git ? 'git pull && npm ci --omit=dev' : '',
     download: canUpdate || docker || git ? '' : url,
     app: canUpdate && !git && latestShell > (Number(shell) || 0) ? url : '',
+    ...(docker && { docker: { build: newImage ? img : null, run: DOCKER_RUN } }),
   };
 }
 
@@ -143,4 +200,4 @@ export async function installUpdate({ root = ROOT, version = latest, git = isGit
 }
 
 /** Test hooks: forget the last answer, or pretend GitHub gave one. */
-export const _reset = (v = '') => { latest = v; whatsNew = ''; latestShell = 0; };
+export const _reset = (v = '') => { latest = v; whatsNew = ''; latestShell = 0; image = null; };

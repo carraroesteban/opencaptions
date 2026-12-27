@@ -97,6 +97,33 @@ test('a server restart: the room computers are told so (1012) and reconnect by t
   assert.equal((feed.out.match(/→ streaming to/g) || []).length, 2, feed.out);
 });
 
+test('a restart in the middle of a talk: the same talk goes on, with its name and what was said', async () => {
+  if (!running()) await startServer();
+  await fetch(`${base}/api/stages/main/talk`, { method: 'POST', headers: h, body: JSON.stringify({ title: 'Keynote', speaker: 'Ana' }) });
+  const feed = client('scripts/feed.js', ['--stage', 'main', '--input', 'samples/talk-en.wav', '--loop']);
+  const talks = async () => (await fetch(`${base}/api/stages/main/talks`, { headers: h })).json();
+  const saved = await until(async () => { const [x] = await talks(); return x?.origSegments > 0 && x; }, 20000);
+  assert.ok(saved, feed.out);
+  // What a phone gets each time it connects.
+  const hello = () => new Promise((r, j) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/view?stage=main&langs=orig`);
+    ws.once('message', (d) => { ws.close(); r(JSON.parse(d.toString())); });
+    ws.once('error', j);
+  });
+  const before = await hello();
+  assert.ok(before.history.orig.length > 0);
+
+  await stopServer();
+  await startServer();
+  const after = await hello();
+  assert.deepEqual([after.talk, after.stage.title, after.stage.speaker], [before.talk, 'Keynote', 'Ana']);
+  assert.deepEqual(after.history.orig.slice(0, before.history.orig.length), before.history.orig);
+  const more = await until(async () => { const [x] = await talks(); return x.origSegments > after.history.orig.length && x; }, 20000);
+  assert.ok(more, `captions go on: ${feed.out}`);
+  assert.deepEqual([more.id, more.startedAt], [saved.id, saved.startedAt], 'one transcript, its times from the same start');
+  feed.kill();
+});
+
 test('another source taking the room is still 4000, with a "replaced" message', async () => {
   if (!running()) await startServer(); // the restart test failed halfway
   const first = await ingest('room-a');

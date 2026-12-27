@@ -235,6 +235,29 @@ test('changing a room’s languages mid-talk keeps what was said, and a new lang
   assert.equal(st.history('fr').length, 1);
 });
 
+test('after a restart the agenda doesn’t start again the talk that was on, but still moves on to the next one', async () => {
+  const now = Date.now(), min = 60_000;
+  const slot = { start: now - 10 * min, title: 'From the agenda', speaker: '' };
+  const talks = [
+    ['named by the agenda just before its time', { title: slot.title, startedAt: slot.start - min }, true],
+    ['named by hand during the slot', { title: 'By hand', startedAt: slot.start + min }, true],
+    ['the previous talk, running over', { title: 'Previous', startedAt: slot.start - 30 * min }, false],
+  ];
+  for (const [what, talk, same] of /** @type {any[]} */ (talks)) {
+    const said = { id: 'orig-1', channel: 'orig', lang: 'en', text: 'Said before the restart.', start: 0, end: 1000, final: true };
+    const store = { openTalk() {}, append() {}, lastTalk: () => ({ id: 'saved', speaker: '', costUsd: 2, ...talk }), readTalk: () => [said] };
+    const schedule = { slot: () => ({ current: slot, next: null, nextTalk: null }) };
+    const st = new Stage({ id: 'rs', name: 'rs', source: 'en', targets: ['es'], vocabulary: [], title: '' }, { glossary: { apply: (t) => t, vocabulary: () => [] }, store, schedule, resume: true });
+    st.on('log', () => {});
+    assert.deepEqual([st.talk.id, st.talk.title, st.history('orig')], ['saved', talk.title, [said]], what);
+    await sleep(1200); // the agenda is applied on the first tick
+    assert.equal(st.talk.id === 'saved', same, what);
+    if (same) assert.deepEqual([st.talk.title, st.talk.costUsd, st.dueTalk], [talk.title, 2, null], what);
+    else assert.equal(st.talk.title, slot.title, what);
+    st.destroy();
+  }
+});
+
 test('a room’s cost never goes down at a new talk or a reconfigure', async () => {
   const st = new Stage({ id: 'cost', name: 'cost', source: 'en', targets: ['es'], vocabulary: [], title: '' }, { glossary: { apply: (t) => t, vocabulary: () => [] }, store: { openTalk() {}, append() {} } });
   st.on('log', () => {});

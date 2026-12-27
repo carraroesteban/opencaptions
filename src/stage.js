@@ -30,7 +30,7 @@ const USD_PER_SESSION_MIN = { translate: 0.0368, transcribe: 0.009 };
 export const speakersOf = (s) => String(s || '').split(/\s*(?:[,;&/]|\s+(?:y|and|e)\s+)\s*/).map((n) => n.trim()).filter((n) => n.length > 1 && n.length <= 60);
 
 export class Stage extends EventEmitter {
-  constructor(def, { glossary, store, schedule = null }) {
+  constructor(def, { glossary, store, schedule = null, resume = false }) {
     super();
     this.setMaxListeners(0);
     this.glossary = glossary;
@@ -73,7 +73,11 @@ export class Stage extends EventEmitter {
     this.voiceInBreakMs = 0;
     this.voice = new VoiceDetector({ onChange: (s) => { this.#debug(`sound: ${s} · ${heard(this.voice.last)}`); this.#onVoice(s); } });
     this.chunker = new Chunker((c) => this.#onChunk(c));
-    this.#newTalk(def.title || '', false);
+    // The server restarted in the middle of a talk: it goes on, with its name, its times and what was said. After the
+    // silence that ends a talk anyway (idleCloseSec), it's a new one.
+    const saved = resume ? store.lastTalk(def.id, config.idleCloseSec * 1000) : null;
+    this.resumedAt = saved ? Date.now() : 0;
+    this.#newTalk(saved?.title ?? def.title ?? '', false, saved?.speaker, saved);
     this.tick = setInterval(() => this.#housekeeping(), 1000);
   }
 
@@ -326,8 +330,10 @@ export class Stage extends EventEmitter {
   #ensureEngines() {
     if (this.engines.size || this.destroyed || config.aiOff) return;
     if (config.engine === 'gemini' && overBudget()) return; // the 'budget' alert says why
+    if (this.resumedAt && Date.now() - this.resumedAt > config.idleCloseSec * 1000) this.idleClosed = true; // nobody spoke since the restart
     if (this.idleClosed && this.talkSegments > 0) this.#newTalk('', true);
     this.idleClosed = false;
+    this.resumedAt = 0;
     const glossaryVocab = this.#vocabulary();
     const spoken = this.spoken.length ? this.spoken : null;
     this.sessionTargets.forEach((target, i) => {
@@ -649,17 +655,18 @@ export class Stage extends EventEmitter {
     return meta;
   }
 
-  #newTalk(title, announce, speaker = '') {
+  /** @param {any} [saved]  the talk to go on with (store.lastTalk) */
+  #newTalk(title, announce, speaker = '', saved = null) {
     if (this.talk && this.talkSegments > 0) { this.#countTalk(Date.now()); this.store.openTalk(this.id, this.#talkMeta(), this.languages); } // final numbers of the talk that ends
     this.#flushTracks();
-    this.talk = { id: new Date().toISOString().replace(/[:.]/g, '-'), title, speaker, startedAt: Date.now() };
+    this.talk = { id: new Date().toISOString().replace(/[:.]/g, '-'), title, speaker, startedAt: Date.now(), ...saved };
     this.speaker = speakersOf(speaker)[0] || ''; // the agenda's first speaker
     this.talkSegments = 0;
     this.talkSpoken = false;
     this.#buildTracks();
     this.slides?.clear(); // a new talk, new slides (the constructor's first talk comes before the deck)
     this.#retireTranslators(); // new translators bind to the new tracks; old ones finish into the old talk
-    this.talk._costAt0 = this.totalCost(); // after the translators reset: this talk's cost starts here
+    this.talk._costAt0 = this.totalCost() - (saved?.costUsd || 0); // after the translators reset: this talk's cost starts here
     this.route = {};
     this.speech = new SpokenLang(); // the next talk may be in another language
     this.routed = null;
@@ -667,6 +674,16 @@ export class Stage extends EventEmitter {
     this.heardNames = new Set(); // capitalized words heard mid-sentence: names to keep (src/captions.js continueText)
     this.heardWords = new Set(); // words heard in lowercase: only these lose a capital the AI put after a pause
     clearTimeout(this.pendingTimer);
+    if (saved) {
+      for (const seg of this.store.readTalk(this.id, this.talk.id)) {
+        this.talkSegments++;
+        this.tracks[seg.channel]?.finals.push(seg);
+      }
+      this.talkSpoken = this.talkSegments > 0;
+      // The agenda already named it, or someone did during this slot: it isn't the slot's next talk.
+      const { current } = this.schedule?.slot(this.id) || {};
+      if (current && title && (title === current.title || this.talk.startedAt >= current.start)) this.#markScheduleHandled();
+    }
     this.store.openTalk(this.id, this.#talkMeta(), this.languages);
     if (announce) {
       this.log('info', `new talk started ${title ? `"${title}"` : ''}`.trim());
