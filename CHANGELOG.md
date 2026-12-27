@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- **Security: a remote client could make the server run out of memory** by flooding it with WebSocket pings (`ws`, [GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)). Updated `ws` to 8.23.4.
 - **Back-to-back talks now switch on their own.** A room used to move on to the agenda's next talk only after 30 s of silence, and gave up after 45 minutes. When speakers and the host handed over without a break, the room stayed on the first talk. Now, once the next talk's start time has passed, the room switches at the first 2-second pause. With no pause, it switches anyway after 5 minutes (**Settings → Event → Moving on to the next talk**: 2, 5, 10 or 15 minutes, or never without a pause; `AGENDA_FORCE_MIN` and `AGENDA_PAUSE_SEC` in `.env`).
 
 - **Time zones browsers name differently than the server** (Asia/Kolkata, Europe/Kyiv) were refused by the setup wizard.
