@@ -190,3 +190,11 @@ test('a language the engine names: one short foreign word doesn\'t switch, 15 ch
   assert.deepEqual(follow([at('Compré un', 'es'), at(' smartphone', 'en'), at(' nuevo.', 'es')], ['es', 'en']).map(([l]) => l).filter((l) => l !== 'es'), []);
   assert.deepEqual(follow([at('Hola a todos.', 'es'), at(' Thank you', 'en'), at(' very much', 'en')], ['es', 'en']), [['es', 'Hola a todos.'], ['en', 'Thank you very much']]);
 });
+
+test('one language named for two people’s sentences: each sentence still goes to its own', () => {
+  const langs = ['es', 'en'], heard = (text, lang) => new SpokenLang().feed(text, { lang, finished: true, langs }).map((p) => [p.lang, p.text.trim()]);
+  assert.deepEqual(heard('Well, it started when we had a big outage. Claro, eso le pasa a mucha gente cuando recién empieza.', 'en'),
+    [['en', 'Well, it started when we had a big outage.'], ['es', 'Claro, eso le pasa a mucha gente cuando recién empieza.']]);
+  assert.deepEqual(heard('Usamos machine learning en todo. Hicimos un workshop de open source con el equipo.', 'es').map(([l]) => l), ['es']);
+  assert.deepEqual(heard('Steve Jobs said it best.', 'es').map(([l]) => l), ['es'], 'a single sentence: the engine heard the voice');
+});

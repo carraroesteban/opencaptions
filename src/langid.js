@@ -120,6 +120,7 @@ export class SpokenLang {
    */
   feed(text, { lang = null, finished = false, langs, open = false }) {
     const out = [];
+    if (lang && mixed(text, lang, langs)) lang = null; // one name for two people's sentences: read the words
     if (lang) {
       if (!this.cur || lang === this.cur) { this.#release(out); this.cur = lang; this.score = {}; this.#add(out, text); } else {
         if (!this.score[lang]) { this.#release(out); this.score = {}; }
@@ -203,5 +204,15 @@ export class SpokenLang {
     const lead = (a?.n || 0) - (b?.n || 0);
     return lead >= 2 || (lead > 0 && lead > words.length / 2) ? a.l : null;
   }
+}
+/** Several sentences under one language (Transcribe Live 1, when people talk over each other), and one is plainly in
+ * another of the room's. A single sentence is left to the engine: it heard the voice. */
+function mixed(text, lang, langs) {
+  const sentences = text.trim().split(/(?<=[.?!…])\s+/);
+  return sentences.length > 1 && langs.includes(lang) && sentences.some((s) => langs.some((l) => {
+    if (l === lang) return false;
+    const [theirs, named] = langScores(s, l, lang);
+    return theirs > 2 * named && (theirs >= 2 || theirs > s.split(/\s+/).length / 2);
+  }));
 }
 const ENDS = /[.?!…。？！।؟]["'”’»)\]]*\s*$/;
