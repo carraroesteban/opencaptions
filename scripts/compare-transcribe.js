@@ -120,7 +120,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const ids = process.argv.includes('--new') ? Object.keys(LIVE_MODELS)
     : arg('models', '').split(',').filter(Boolean);
   const models = ids.length ? ids.map((id) => ({ id, transcribeOnly: /transcribe/.test(id) }))
-    : [{ id: arg('translate', config.model), transcribeOnly: false }, { id: arg('transcribe', config.transcribeModel || 'gemini-3.5-transcribe-live'), transcribeOnly: true }];
+    : [{ id: arg('translate', config.model), transcribeOnly: false }, { id: arg('transcribe', config.transcribeModel || 'gemini-transcribe-live-1'), transcribeOnly: true }];
   const min = files.reduce((a, f) => a + (/\.wav$/i.test(f) ? fs.statSync(f).size / 32000 / 60 : NaN), 0); // the samples: 16 kHz, 16-bit, mono
   const usd = min * models.reduce((a, m) => a + livePrice(m.id).min, 0);
   console.log(`comparing ${models.map((m) => m.id).join(' vs ')} on ${files.join(', ')} (real time, all at once${min ? `: about ${Math.ceil(min)} min and US$ ${usd.toFixed(2)}` : ''})…`);

@@ -291,7 +291,7 @@ test('the speech model is chosen from the dashboard, saved, and can be undone', 
   assert.ok(r.change, 'recorded in the change log');
   assert.equal((await fetch(`${base}/api/history/${r.change}/undo`, { method: 'POST' })).status, 200);
   assert.equal((await setup()).speechModel, 'transcribe');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'setup.json'), 'utf8')).transcribeModel, 'gemini-3.5-transcribe-live');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'setup.json'), 'utf8')).transcribeModel, 'gemini-transcribe-live-1');
 });
 
 test('“ask the talk” is limited per browser, not per venue IP', async () => {

@@ -163,9 +163,9 @@ if (!process.env.STAGES && fs.existsSync(STAGES_FILE)) {
 // The speech model for Gemini rooms, chosen in Settings (TRANSCRIBE_MODEL in .env fixes it, even empty or off):
 // Transcribe Live for text-mode rooms (the default, cheaper, no translated voice), or Live Translate. Read before the
 // rooms are made.
-const TRANSCRIBE_LIVE = config.transcribeModel || 'gemini-3.5-transcribe-live';
+const TRANSCRIBE_LIVE = config.transcribeModel || 'gemini-transcribe-live-1';
 const transcribeFixed = process.env.TRANSCRIBE_MODEL !== undefined;
-if (!transcribeFixed && typeof setup.transcribeModel === 'string') config.transcribeModel = setup.transcribeModel;
+if (!transcribeFixed && typeof setup.transcribeModel === 'string') config.transcribeModel = setup.transcribeModel && TRANSCRIBE_LIVE; // saved by name: an older default means today's
 const speechModel = () => (config.transcribeModel ? 'transcribe' : 'translate');
 let integrations = null; // created once the rooms exist (below)
 let switchers = null; // vMix / OBS break scenes (src/switcher.js)

@@ -405,7 +405,8 @@ export class Stage extends EventEmitter {
     for (const n of namesIn(text)) if (this.heardNames.size < 2000) this.heardNames.add(n);
     for (const w of lowerWords(text)) if (this.heardWords.size < 5000) this.heardWords.add(w);
     this.said = (this.said + text).slice(-200);
-    if (this.spoken.length && !this.spoken.includes(lang)) lang = undefined; // none of the room's: read the words
+    // None of the room's: read the words. Transcribe Live 1 names Chinese or Maltese for a few English words.
+    if ((this.spoken.length || this.transcribeOnly) && !this.#roomLangs().includes(lang)) lang = undefined;
     const now = Date.now();
     this.speechMsNoInput = 0;
     if (this.onset?.asr && text.trim()) {

@@ -96,15 +96,15 @@ In `text` mode (the default) each room keeps one Gemini Live session open, and t
 
 | | **Transcribe Live** (default since 0.6) | **Live Translate** |
 |---|---|---|
-| Model | `gemini-3.5-transcribe-live` | `gemini-3.5-live-translate-preview` (`GEMINI_MODEL`) |
-| Cost per room-hour of speech | about **US$ 0.54** (US$ 0.005 per minute of audio in, about US$ 0.004 of text out) | about US$ 2.21 (it also speaks a translation) |
+| Model | `gemini-transcribe-live-1` | `gemini-3.5-live-translate-preview` (`GEMINI_MODEL`) |
+| Cost per room-hour of speech | about **US$ 0.38** (US$ 0.0038 per minute of audio in, about US$ 0.0026 of text out) | about US$ 2.21 (it also speaks a translation) |
 | Translated voice in headphones (🎧) | no | yes, in the first caption language |
 | A speaker who switches language mid-talk | shown as spoken; the app tells the language from the words, so an answer of one or two unusual words can keep the previous language | shown as spoken |
 | Captions while text translation is rate-limited | that language waits | Live Translate's own translation fills in for the first language |
 
 Prices from Google's pricing page of 9 October 2026. Both take the same glossary and language hint. Transcribe Live connections last about 10 minutes; the app opens a fresh one each time and holds the audio meanwhile. `live` and `hybrid` rooms always use Live Translate: they need its voice.
 
-**Newer models.** Google released a successor to each in December 2026. Neither is the default: nobody has compared them with real audio here yet.
+**Newer models.** Google released a successor to each in December 2026. Transcribe Live 1 is the default; Gemini 4 Live Translate isn't.
 
 | | `TRANSCRIBE_MODEL=gemini-transcribe-live-1` | `GEMINI_MODEL=gemini-4-live-translate` |
 |---|---|---|
@@ -113,7 +113,16 @@ Prices from Google's pricing page of 9 October 2026. Both take the same glossary
 | What Google says | a drop-in upgrade, faster at the end of a turn, better with noise | first translation in under 2 s, sessions of up to 60 minutes |
 | Different here | `TRANSCRIPTION_MODE=SMART` is ignored: this model then repeats the whole talk at every turn | |
 
-If Google refuses the new model, or it keeps failing or hears nothing while people talk, the room goes on with the 3.5 one until its session closes, and the room's log says "refused or unavailable". Prices from Google's pricing page of 26 December 2026. Compare them with your key before switching: `npm run compare-transcribe -- --new`.
+If Google refuses the new model, or it keeps failing or hears nothing while people talk, the room goes on with the 3.5 one until its session closes, and the room's log says "refused or unavailable". Prices from Google's pricing page of 26 December 2026. To go back to the one before: `TRANSCRIBE_MODEL=gemini-3.5-transcribe-live`. Compare them with your key: `npm run compare-transcribe -- --new`.
+
+**Two people, two languages** (26 December 2026, real API, Spanish and English computer voices, 1 to 3 runs each):
+
+| | 3.5 Transcribe Live | Transcribe Live 1 |
+|---|---|---|
+| Words in the wrong language: interview / rapid turns | 0 % / 2 % | 0 % / 2 % |
+| Talking over each other: words never heard | 52 % | 18 % |
+
+It names the language of each piece, but sometimes one for two people's sentences, or a language nobody speaks: the app checks it against the words.
 
 To choose, open the dashboard's **Settings → AI → Speech model**: **Captions only** (Transcribe Live) or **Captions + translated voice** (Live Translate). Running rooms reconnect with it at once (captions pause a few seconds; the dashboard asks first while a room is live), the choice is kept in `data/setup.json` and **History** can undo it. Or fix it in `.env`, and the dashboard then shows it without letting anyone change it:
 

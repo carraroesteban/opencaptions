@@ -40,7 +40,7 @@ The picture you share is never used, only its sound.
 
 ## The AI
 
-- **Gemini** (Google): the best quality and the shortest delay. Paste a key in the first step (or later in **Settings → Your AI**); it's free to create at [Google AI Studio](https://aistudio.google.com/apikey). The free tier has usage limits, and Google may use its audio to improve its products; a paid key costs about US$ 0.54 per hour of speech, plus about US$ 0.4–0.6 when it translates (silence isn't billed).
+- **Gemini** (Google): the best quality and the shortest delay. Paste a key in the first step (or later in **Settings → Your AI**); it's free to create at [Google AI Studio](https://aistudio.google.com/apikey). The free tier has usage limits, and Google may use its audio to improve its products; a paid key costs about US$ 0.38 per hour of speech, plus about US$ 0.4–0.6 when it translates (silence isn't billed).
 - **On your computer** ([local mode](local.md)): nothing leaves the computer and there's no cost per hour, but it needs a recent computer and a one-time install.
 
 Until one is connected, the captions are simulated, so you can see how it works.

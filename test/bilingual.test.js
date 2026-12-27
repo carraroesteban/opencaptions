@@ -198,3 +198,16 @@ test('one language named for two people’s sentences: each sentence still goes 
   assert.deepEqual(heard('Usamos machine learning en todo. Hicimos un workshop de open source con el equipo.', 'es').map(([l]) => l), ['es']);
   assert.deepEqual(heard('Steve Jobs said it best.', 'es').map(([l]) => l), ['es'], 'a single sentence: the engine heard the voice');
 });
+
+test('Transcribe Live naming a language nobody in the room speaks: the words decide', () => {
+  Object.assign(config, { engine: 'gemini', transcribeModel: 'gemini-transcribe-live-1' });
+  _setClient({ live: { connect: async () => ({ close() {}, sendRealtimeInput() {} }) } });
+  const st = new Stage({ id: 'odd', name: 'odd', source: 'auto', targets: ['es', 'en'], spoken: [], translation: 'text', vocabulary: [], title: '' }, { glossary: { apply: (t) => t, vocabulary: (v) => v }, store: { append() {}, openTalk() {} } });
+  try {
+    st.pushAudio(LOUD);
+    const eng = [...st.engines.values()][0];
+    eng.emit('input', { text: 'We are going to talk about the network.', lang: 'en', finished: true });
+    eng.emit('input', { text: ' And this is what we have been doing.', lang: 'mt', finished: true });
+    assert.equal(st.speech.cur, 'en');
+  } finally { st.destroy(); }
+});
