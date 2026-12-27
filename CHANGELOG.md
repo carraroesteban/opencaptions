@@ -19,6 +19,12 @@ All notable changes to this project are documented in this file. The format foll
 - **Time zones browsers name differently than the server** (Asia/Kolkata, Europe/Kyiv) were refused by the setup wizard.
 - **An imported break for every room** no longer shows up in the preview as a room that doesn't exist ("*").
 
+- **A server that crashes or restarts mid-talk goes on with the same talk.** It used to start a new one: the transcript was split in two and phones lost everything said before. Every finished caption was, and is, already on disk.
+- **A full disk no longer loses captions.** What can't be saved is kept in memory, tried again every 2 seconds and written once there's room; the **not saving** alert stays on until it all is.
+- **Captions come back sooner after the AI has been away.** The server now tries again at least every 5 seconds instead of every 15, and waits as long as a "too many requests" answer asks (up to a minute).
+- **Phones can't lock out a room's computer.** In a venue where everyone shares one public address, a flood of phones reconnecting used up the same connection limit as the computer sending the sound. Each now has its own.
+- **Lighter on long events.** An open transcript library no longer re-reads the whole talk in progress, old agendas in the History stay on disk instead of in memory, connections with made-up addresses can't fill the memory or the log, and preparing a recording's sound gives way to the live rooms.
+
 ## [1.1.0] - 2026-11-01
 
 A new look on every page and on the website, a room that no longer stays paused for music while someone talks, captions you can turn off from the dashboard, and no public address to set up behind your own tunnel or proxy. Nothing to change when updating ([upgrade notes](docs/upgrading.md#10--11)).

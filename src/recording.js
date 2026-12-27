@@ -202,6 +202,7 @@ function encodeOpus(pcm, signal) {
   return new Promise((resolve) => {
     const p = spawn(bin, ['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', '16000', '-ac', '1', '-i', 'pipe:0',
       '-c:a', 'libopus', '-b:a', '24k', '-application', 'voip', '-f', 'ogg', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    try { os.setPriority(p.pid, 10); } catch { /* not allowed here: normal priority */ }
     const parts = [];
     const stop = () => p.kill('SIGKILL');
     signal?.addEventListener('abort', stop, { once: true });
@@ -892,6 +893,8 @@ export class Recordings {
       const changed = () => { for (const r of waiting) r(); waiting.clear(); };
       const settle = () => new Promise((r) => waiting.add(r));
       const cuesSoFar = () => pieceCues.slice(0, prefix).flat();
+      let known = { prefix: 0, sents: [] };
+      const sentsSoFar = () => (known.prefix === prefix ? known : (known = { prefix, sents: sentences(cuesSoFar()) })).sents; // asked for at every sentence
       const done = (i, segs, lang) => {
         pieceCues[i] = buildCues(segs, levels, thr);
         if (lang) langVotes.set(lang, (langVotes.get(lang) || 0) + pieces[i].voiced);
@@ -911,7 +914,7 @@ export class Recordings {
       const channels = { orig: null };
       const translatedSentences = new Map(job.translating.map((l) => [l, 0]));
       const mtProgress = () => {
-        const total = sentences(cuesSoFar()).length * job.translating.length;
+        const total = sentsSoFar().length * job.translating.length;
         job.parts.translate = total ? [...translatedSentences.values()].reduce((a, b) => a + b, 0) / total : 0;
         this.#progress(job);
       };
@@ -921,7 +924,7 @@ export class Recordings {
         let k = 0;
         for (;;) {
           if (signal.aborted) throw new RecordingError(499, 'canceled', 'cancelled');
-          const sents = sentences(cuesSoFar());
+          const sents = sentsSoFar();
           const stable = transcribed ? sents.length : sents.length - 1;
           if (k < stable && spoken() === to) { // spoken in this caption language (detected): its own lines, untranslated
             out.push(...sents[k].cues.map((c) => ({ ...c })));

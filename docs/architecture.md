@@ -175,11 +175,13 @@ stateDiagram-v2
 | Failure | Detection | Recovery |
 |---|---|---|
 | Gemini ends the connection (about every 10 min, `goAway`) | Server message | Resume with the session handle. Audio is buffered meanwhile, and the old connection's trailing transcriptions are still accepted for 4 s so the words in flight aren't lost. |
-| Network drop to Gemini | Socket close or error | Reconnect with exponential backoff. Up to 12 s of audio is buffered and replayed. Network errors keep the full config and the resume handle. |
+| Network drop to Gemini | Socket close or error | Reconnect with exponential backoff, at most 5 s apart (or the wait a 429 asks for, up to a minute). Up to 12 s of audio is buffered and replayed. Network errors keep the full config and the resume handle. |
 | Connect hangs (blocked network, no `setupComplete`) | 12 s connect timeout | Retry; the dashboard alerts if a session stays connecting for more than 10 s |
 | Model rejects optional config fields | Setup closed with an invalid-argument reason | Retry with a smaller configuration (full → minimal → bare) |
 | Session alive but silent while people talk | Watchdog: 20 s of speech without text | Force a fresh session |
 | Translation throttled (HTTP 429) or slow | Error or timeout | Back off and retry. Provisional updates are dropped first. The primary language temporarily falls back to Live's own translation. |
+| Server killed or restarted mid-talk | The room's newest talk had a caption in the last `IDLE_CLOSE_SEC` | Every finished caption is already on disk; the same talk goes on, and phones get back what was said. Only the sentence in progress is lost. |
+| Disk full, or the data folder can't be written | A failed write | Captions go on, the dashboard alerts (`not-saving`), and what couldn't be saved is kept in memory and written once it can be |
 | Venue network drop | Agent socket closes, or no server message for 6 s (half-dead connection) | The agent reconnects forever and keeps about 15 s of audio |
 | Phone vanishes without closing (Wi-Fi roam, sleep) | No pong to the 25 s ping | The server drops it after about 50 s; slow clients with over 1 MB queued are dropped too. They reconnect and get the history. The phone page also reconnects by itself whenever it comes back from the background (over a second) or from the back/forward cache: until the new history arrives it says **Reconnecting** and dims the text, so a phone that slept never shows a frozen page as live. In the same talk it keeps what was on screen and adds the history after it; away longer than the history reaches, it starts again from the history. |
 | Malformed input (oversized frame, bad URL, stream that isn't live yet) | Socket/stream error | Logged; the connection or pull is closed or retried, the process keeps serving every other room |

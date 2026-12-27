@@ -327,8 +327,11 @@ export class GeminiEngine extends EventEmitter {
   #scheduleRetry(delay = this.backoff) {
     clearTimeout(this.retryTimer);
     if (this.stopped) return;
-    this.retryTimer = setTimeout(() => this.#connect(), delay);
-    this.backoff = Math.min(this.backoff * 2, 15000);
+    // A 429 can say how long to wait ("retry in 37s"); at most a minute, as a quota can come back or be raised sooner.
+    const asked = delay && /429|quota|RESOURCE_EXHAUSTED/i.test(this.stats.lastError) && Number(/retry(?: in|Delay"?:)\s*"?([\d.]+)\s*s/i.exec(this.stats.lastError)?.[1]);
+    // Up to a quarter sooner at random, so many rooms don't retry together.
+    this.retryTimer = setTimeout(() => this.#connect(), Math.max(delay * (1 - Math.random() / 4), Math.min(60, asked || 0) * 1000));
+    this.backoff = Math.min(this.backoff * 2, 5000);
   }
 
   #fail(e) {

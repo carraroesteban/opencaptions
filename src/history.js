@@ -9,6 +9,8 @@ import path from 'node:path';
  * @typedef {{ id: number, at: number, kind: string, target?: string, summary: string, before?: any, after?: any, undoes?: number, undone?: boolean, by?: string }} Change
  */
 
+const BIG = new Set(['agenda.set', 'glossary.set']);
+
 export class History {
   /**
    * @param {string} file
@@ -20,19 +22,28 @@ export class History {
     /** @type {Change[]} */
     this.list = [];
     this.undone = new Set();
-    try {
-      for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-        if (!line.trim()) continue;
-        try { this.#add(JSON.parse(line)); } catch { /* skip a damaged line */ }
-      }
-    } catch { /* no history yet */ }
+    /** @type {Map<number, [number, number]>} where the big snapshots are in the file: change id → [position, length] */
+    this.big = new Map();
+    let buf = Buffer.alloc(0);
+    try { buf = fs.readFileSync(file); } catch { /* no history yet */ }
+    for (let pos = 0, end; pos < buf.length; pos = end + 1) {
+      end = buf.indexOf(10, pos);
+      if (end < 0) end = buf.length;
+      try { this.#add(JSON.parse(buf.toString('utf8', pos, end)), pos, end - pos); } catch { /* skip a damaged line */ }
+    }
+    this.torn = buf.length > 0 && buf.at(-1) !== 10; // the server died halfway through a line
     this.seq = this.list.reduce((m, c) => Math.max(m, c.id), 0);
   }
 
-  #add(c) {
+  /** Whole agendas and glossaries stay in the file (`pos`, `len`), and only their size in memory. */
+  #add(c, pos, len) {
+    if (BIG.has(c.kind)) {
+      this.big.set(c.id, [pos, len]);
+      c = { ...c, before: summarize(c.before), after: summarize(c.after) };
+    }
     this.list.push(c);
     if (c.undoes) this.undone.add(c.undoes);
-    if (this.list.length > this.max) this.list.shift();
+    if (this.list.length > this.max) this.big.delete(this.list.shift().id);
   }
 
   /**
@@ -42,28 +53,37 @@ export class History {
    */
   record(c) {
     const entry = { id: ++this.seq, at: Date.now(), ...c };
-    this.#add(entry);
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.appendFileSync(this.file, JSON.stringify(entry) + '\n');
+    const line = Buffer.from(JSON.stringify(entry)), lead = this.torn ? '\n' : '';
+    this.torn = true; // until this line is whole
+    const pos = (fs.statSync(this.file, { throwIfNoEntry: false })?.size || 0) + lead.length;
+    fs.appendFileSync(this.file, Buffer.concat([Buffer.from(lead), line, Buffer.from('\n')]));
+    this.torn = false;
+    this.#add(entry, pos, line.length);
     return entry;
   }
 
-  /** @param {number} id */
-  get(id) { return this.list.find((c) => c.id === id) || null; }
+  /** A change with all it replaced. @param {number} id */
+  get(id) {
+    const at = this.big.get(id);
+    if (!at) return this.list.find((c) => c.id === id) || null;
+    try {
+      const fd = fs.openSync(this.file, 'r');
+      try {
+        const buf = Buffer.alloc(at[1]);
+        fs.readSync(fd, buf, 0, at[1], at[0]);
+        const c = JSON.parse(buf.toString('utf8'));
+        return c.id === id ? c : null;
+      } finally { fs.closeSync(fd); }
+    } catch { return null; } // the file was changed by hand: nothing to undo with
+  }
 
   /**
-   * Newest first, with `undone` filled in. Large snapshots are left out unless `full`.
-   * @param {{ limit?: number, full?: boolean }} [o]
+   * Newest first, with `undone` filled in. Large snapshots are left out: get() has them.
+   * @param {{ limit?: number }} [o]
    */
-  recent({ limit = 200, full = false } = {}) {
-    return this.list.slice(-limit).reverse().map((c) => {
-      const out = { ...c, undone: this.undone.has(c.id) };
-      if (!full && (c.kind === 'agenda.set' || c.kind === 'glossary.set')) {
-        out.before = summarize(c.before);
-        out.after = summarize(c.after);
-      }
-      return out;
-    });
+  recent({ limit = 200 } = {}) {
+    return this.list.slice(-limit).reverse().map((c) => ({ ...c, undone: this.undone.has(c.id) }));
   }
 
   /**

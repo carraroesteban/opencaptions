@@ -30,7 +30,7 @@ const USD_PER_SESSION_MIN = { translate: 0.0368, transcribe: 0.009 };
 export const speakersOf = (s) => String(s || '').split(/\s*(?:[,;&/]|\s+(?:y|and|e)\s+)\s*/).map((n) => n.trim()).filter((n) => n.length > 1 && n.length <= 60);
 
 export class Stage extends EventEmitter {
-  constructor(def, { glossary, store, schedule = null }) {
+  constructor(def, { glossary, store, schedule = null, resume = false }) {
     super();
     this.setMaxListeners(0);
     this.glossary = glossary;
@@ -73,7 +73,12 @@ export class Stage extends EventEmitter {
     this.voiceInBreakMs = 0;
     this.voice = new VoiceDetector({ onChange: (s) => { this.#debug(`sound: ${s} · ${heard(this.voice.last)}`); this.#onVoice(s); } });
     this.chunker = new Chunker((c) => this.#onChunk(c));
-    this.#newTalk(def.title || '', false);
+    // Restarted in the middle of a talk (a crash, an update): the same talk goes on, with what was said still on the
+    // phones, unless the room had been quiet so long that the next words would start a new talk anyway.
+    const old = resume ? store.unfinished(this.id, config.idleCloseSec * 1000) : null;
+    this.#newTalk(def.title || '', false, '', old);
+    const slot = old && schedule?.slot(this.id).current;
+    if (slot && !slot.break && old.talk.title && (old.talk.title === slot.title || old.talk.startedAt >= slot.start)) this.scheduleKey = this.#slotKey(slot); // the agenda named it already
     this.tick = setInterval(() => this.#housekeeping(), 1000);
   }
 
@@ -395,7 +400,8 @@ export class Stage extends EventEmitter {
     // Live Translate's words come mid-sentence, its capitals are names: only engines that end a sentence at each
     // pause (Transcribe Live, the Mac's, the local one) get theirs lowered.
     const pauses = config.engine !== 'gemini' || this.transcribeOnly;
-    const names = new Set([...this.heardNames, ...this.#vocabulary().flatMap((v) => v.toLowerCase().split(/[^\p{L}\p{N}'’&-]+/u))]);
+    this.#vocabulary();
+    const names = /** @type {any} */ ({ has: (w) => this.heardNames.has(w) || this.vocab.words.has(w) });
     text = continueText(this.said, text, { names, common: pauses ? this.heardWords : undefined, lang: lang || this.curLang || this.source });
     for (const n of namesIn(text)) if (this.heardNames.size < 2000) this.heardNames.add(n);
     for (const w of lowerWords(text)) if (this.heardWords.size < 5000) this.heardWords.add(w);
@@ -650,17 +656,19 @@ export class Stage extends EventEmitter {
     return meta;
   }
 
-  #newTalk(title, announce, speaker = '') {
+  /** @param {{ talk: any, segs: any[] } | null} [old]  a talk to go on with, from store.unfinished */
+  #newTalk(title, announce, speaker = '', old = null) {
     if (this.talk && this.talkSegments > 0) { this.#countTalk(Date.now()); this.store.openTalk(this.id, this.#talkMeta(), this.languages); } // final numbers of the talk that ends
     this.#flushTracks();
-    this.talk = { id: new Date().toISOString().replace(/[:.]/g, '-'), title, speaker, startedAt: Date.now() };
-    this.speaker = speakersOf(speaker)[0] || ''; // the agenda's first speaker
-    this.talkSegments = 0;
-    this.talkSpoken = false;
+    this.talk = old?.talk || { id: new Date().toISOString().replace(/[:.]/g, '-'), title, speaker, startedAt: Date.now() };
+    this.speaker = speakersOf(this.talk.speaker)[0] || ''; // the agenda's first speaker
+    this.talkSegments = old?.segs.length || 0;
+    this.talkSpoken = !!old;
     this.#buildTracks();
+    for (const s of old?.segs || []) this.tracks[s.channel]?.finals.push(s);
     this.slides?.clear(); // a new talk, new slides (the constructor's first talk comes before the deck)
     this.#retireTranslators(); // new translators bind to the new tracks; old ones finish into the old talk
-    this.talk._costAt0 = this.totalCost(); // after the translators reset: this talk's cost starts here
+    this.talk._costAt0 = this.totalCost() - (this.talk.costUsd || 0); // after the translators reset: this talk's cost starts here
     this.route = {};
     this.curLang = null; // the next talk may be in another language
     this.said = ''; // a new talk starts a new sentence
@@ -694,13 +702,18 @@ export class Stage extends EventEmitter {
    * recognizer spell names and keeps the translator from translating them.
    */
   #vocabulary() {
+    // Asked for at every few words heard: built again only when something in it changed.
+    const from = [this.glossary.data, this.def.vocabulary, this.talk?.title, this.talk?.speaker, this.nextTalk?.title, this.nextTalk?.speaker];
+    if (this.vocab && from.every((x, i) => x === this.vocab.from[i])) return this.vocab.terms;
     const terms = [];
     for (const t of [this.talk, this.nextTalk]) {
       if (!t) continue;
       if (t.title) terms.push(t.title.slice(0, 100));
       for (const n of String(t.speaker || '').split(/\s*(?:[,;&/]|\s+(?:y|and|e)\s+)\s*/)) if (n.length > 1 && n.length <= 60) terms.push(n);
     }
-    return this.glossary.vocabulary([...(this.def.vocabulary || []), ...terms]);
+    this.vocab = { from, terms: this.glossary.vocabulary([...(this.def.vocabulary || []), ...terms]) };
+    this.vocab.words = new Set(this.vocab.terms.flatMap((v) => v.toLowerCase().split(/[^\p{L}\p{N}'’&-]+/u)));
+    return this.vocab.terms;
   }
   #refreshVocabulary() {
     const v = this.#vocabulary();
