@@ -159,7 +159,7 @@ A speech model transcribes each room continuously; each sentence is translated w
 
 | | OpenCaptions, cloud (Gemini) | OpenCaptions, your computer | Human captioner |
 |---|---|---|---|
-| Price per room-hour | About **US$ 0.54**, +US$ 0.4–0.6 per extra language | **Free** | US$ 90–300 |
+| Price per room-hour | About **US$ 0.38**, +US$ 0.4–0.6 per extra language | **Free** | US$ 90–300 |
 | Needs internet | Yes | No | If remote |
 | Accuracy · delay | Good · 2–3 s | Good · a few seconds more | Highest |
 | Audio goes to | Google | Nowhere | The captioner |
@@ -168,7 +168,7 @@ A speech model transcribes each room continuously; each sentence is translated w
 
 Silence is never billed; a translated voice in headphones (🎧) brings Gemini to about US$ 2.2. On your own computer, plan on about one room per laptop. More options compared: [the website](https://opencaptions.kvza.ar/alternatives/).
 
-For example, a 40-minute talk captioned from English into Spanish costs about **US$ 0.70** with Gemini. The dashboard shows a running cost estimate for every room.
+For example, a 40-minute talk captioned from English into Spanish costs about **US$ 0.60** with Gemini. The dashboard shows a running cost estimate for every room.
 
 ## Privacy and security
 
@@ -203,7 +203,7 @@ All the docs, by who you are: **[docs/README.md](docs/README.md)**.
 - **El público** escanea el QR, elige su idioma y sigue la charla en el celular. Si llegó tarde, toca **¿Qué me perdí?**. Quien usa audífonos o un implante puede escuchar el sonido de la sala en su celular. Al final, la transcripción queda para leer, buscar y descargar.
 - **En el escenario**, una pantalla con subtítulos grandes junto al orador y un overlay para OBS o vMix, en uno o dos idiomas.
 - **Para la organización**, un panel con el estado, la demora, el público y el costo de cada sala. Las salas funcionan solas y toman los títulos de la agenda. Para traducir podés usar Gemini u otra IA (OpenAI, OpenRouter, Groq, Mistral).
-- **Costo:** el software es gratis. Con Gemini, unos US$ 0,54 por hora de charla por sala (US$ 2,2 con voz traducida en auriculares; el silencio no se cobra). En modo local, nada: corre en tu propia computadora, no se sube audio y no se cobra por minuto.
+- **Costo:** el software es gratis. Con Gemini, unos US$ 0,38 por hora de charla por sala (US$ 2,2 con voz traducida en auriculares; el silencio no se cobra). En modo local, nada: corre en tu propia computadora, no se sube audio y no se cobra por minuto.
 
 **Nuevo en la 1.0:** la diapositiva en el celular de cada persona, en su idioma; cualquier palabra explicada en palabras simples; y una pregunta respondida con todas las charlas del evento. Probalo en vivo desde el celular, sin instalar nada: [try-opencaptions.kvza.ar](https://try-opencaptions.kvza.ar/s/main?lang=es).
 

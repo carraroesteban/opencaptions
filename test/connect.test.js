@@ -13,7 +13,7 @@ import { Tunnel } from '../src/tunnel.js';
 const GOOD = 'AIzaGOODgoodGOODgoodGOODgoodGOODgood123';
 // AI Studio's keys since May 2026 ("auth keys"): AQ. and about 53 characters.
 const GOOD_AQ = 'AQ.Ab8FAKEfakeFAKEfake-fake_FAKEfakeFAKEfakeFAKEfake1';
-const PORT = 25000 + Math.floor(Math.random() * 2000);
+const PORT = 15600 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const h = { 'content-type': 'application/json', authorization: 'Bearer t' };
 let srv, google, dataDir;

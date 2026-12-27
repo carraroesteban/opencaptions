@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const { newer, checkNow, updateInfo, installUpdate, CURRENT, _reset } = await import('../src/updates.js');
+const { newer, checkNow, updateInfo, installUpdate, buildInfo, buildLabel, CURRENT, _reset } = await import('../src/updates.js');
 
 test('newer compares versions as numbers, with or without the v', () => {
   assert.equal(newer('0.10.0', '0.9.3'), true);
@@ -50,8 +50,105 @@ test('a newer release: a link to its notes and the right download for each insta
   assert.equal(updateInfo({ platform: 'win32', docker: false, git: false, supervised: false }).download, `${base}/download/${tag}/OpenCaptions-windows.zip`);
   assert.equal(updateInfo({ platform: 'linux', docker: false, git: false, supervised: false }).download, `${base}/tag/${tag}`);
   // A Docker container can't replace itself, even when something restarts it.
-  assert.deepEqual(updateInfo({ platform: 'linux', docker: true, git: false, supervised: true }), { version: tag.slice(1), notes: `${base}/tag/${tag}`, whatsNew: '', canUpdate: false, command: 'docker compose up -d', download: '', app: '' });
+  const { docker, ...inDocker } = updateInfo({ platform: 'linux', docker: true, git: false, supervised: true });
+  assert.deepEqual(inDocker, { version: tag.slice(1), notes: `${base}/tag/${tag}`, whatsNew: '', canUpdate: false, command: 'docker compose pull\ndocker compose up -d', download: '', app: '' });
+  assert.equal(docker.build, null, 'only the release number is known');
   assert.equal(updateInfo({ platform: 'darwin', docker: false, git: true, supervised: false }).command, 'git pull && npm ci --omit=dev');
+});
+
+const OLD = { version: CURRENT, commit: 'a'.repeat(40), date: '2026-11-02T01:38:30.000Z' };
+const NEW = { commit: 'b'.repeat(40), date: '2026-11-20T15:20:01.904Z' };
+/** Fake GitHub and its image registry, where `latest` was built from this commit at this date. */
+function fakeRegistry({ commit, date }, { tag = `v${CURRENT}`, down = false } = {}) {
+  const calls = [];
+  const labels = { 'org.opencontainers.image.revision': commit, 'org.opencontainers.image.created': date };
+  const answers = [['/token?', { token: 'anonymous' }], ['/manifests/latest', { manifests: [{ digest: 'sha256:m' }] }],
+    ['/manifests/sha256:m', { config: { digest: 'sha256:c' } }], ['/blobs/sha256:c', { config: { Labels: labels } }]];
+  globalThis.fetch = /** @type {any} */ (async (url, opts) => {
+    url = String(url);
+    calls.push({ url, method: opts?.method, headers: opts?.headers });
+    if (url.startsWith('https://ghcr.io/') && down) throw new TypeError('fetch failed');
+    return new Response(JSON.stringify(answers.find(([part]) => url.includes(part))?.[1] || { tag_name: tag }));
+  });
+  return calls;
+}
+
+test('Docker: a newer image with the same version number is an update, and the check says nothing about this one', async (t) => {
+  t.after(() => { globalThis.fetch = realFetch; _reset(); });
+  _reset();
+  const at = { docker: true, build: OLD };
+  const calls = fakeRegistry(NEW);
+  await checkNow(at);
+  const up = updateInfo(at);
+  assert.equal(up?.version, CURRENT);
+  assert.deepEqual(up.docker.build, NEW);
+  assert.equal(up.canUpdate, false);
+  assert.equal(up.command, 'docker compose pull\ndocker compose up -d');
+  assert.match(up.docker.run, /^docker pull [^]*\ndocker run -d .*-v opencaptions-data:\/app\/data/);
+  assert.match(up.notes, /\/commits\/b{40}$/);
+  assert.equal(calls.length, 5);
+  assert.ok(calls.every((c) => !c.method), 'only GETs');
+  assert.ok(!JSON.stringify(calls).includes(OLD.commit) && !JSON.stringify(calls).includes(CURRENT), 'nothing about this install is sent');
+  // The newest image itself (its commit in full or short), one built later, and one that doesn't say its build.
+  assert.equal(updateInfo({ docker: true, build: { ...OLD, ...NEW } }), null);
+  assert.equal(updateInfo({ docker: true, build: { ...OLD, commit: NEW.commit.slice(0, 7) } }), null);
+  assert.equal(updateInfo({ docker: true, build: { ...OLD, date: '2026-12-01T00:00:00.000Z' } }), null);
+  assert.equal(updateInfo({ docker: true, build: { version: CURRENT, commit: '', date: '' } }), null, 'unknown: no guess');
+  assert.equal(updateInfo({ docker: false, build: OLD }), null, 'only in Docker');
+});
+
+test('Docker: the registry offline or answering nonsense stays quiet, and the release number still counts', async (t) => {
+  t.after(() => { globalThis.fetch = realFetch; _reset(); });
+  const at = { docker: true, build: OLD };
+  for (const [latest, opts] of /** @type {any[]} */ ([[NEW, { down: true }], [{ ...NEW, commit: '"><script>' }], [{ ...NEW, date: 'soon' }]])) {
+    _reset();
+    fakeRegistry(latest, opts);
+    await checkNow(at);
+    assert.equal(updateInfo(at), null);
+  }
+  fakeRegistry(NEW, { down: true, tag: 'v99.0.0' });
+  await checkNow(at);
+  assert.equal(updateInfo(at)?.version, '99.0.0');
+  assert.equal(updateInfo(at).docker.build, null);
+  // Known before the network dropped: it stays.
+  _reset();
+  fakeRegistry(NEW);
+  await checkNow(at);
+  fakeRegistry(NEW, { down: true });
+  await checkNow(at);
+  assert.deepEqual(updateInfo(at)?.docker.build, NEW);
+  // An image that doesn't know its build has nothing to compare: the registry isn't asked.
+  const calls = fakeRegistry(NEW);
+  await checkNow({ docker: true, build: { version: CURRENT, commit: '', date: '' } });
+  assert.ok(calls.every((c) => !c.url.includes('ghcr.io')));
+});
+
+test('the build that runs: from the image, from git, or said to be unknown', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-build-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const image = buildInfo({ env: { OC_DOCKER: '1', OC_COMMIT: NEW.commit, OC_BUILD_DATE: NEW.date }, root });
+  assert.deepEqual(image, { version: CURRENT, ...NEW });
+  assert.equal(buildLabel(image), `v${CURRENT} · build bbbbbbb · 2026-11-20`);
+  const none = { version: CURRENT, commit: '', date: '' };
+  assert.deepEqual(buildInfo({ env: { OC_DOCKER: '1', OC_COMMIT: '', OC_BUILD_DATE: '' }, root }), none);
+  assert.equal(buildLabel(none), `v${CURRENT} · build unknown`);
+  assert.deepEqual(buildInfo({ env: {}, root }), none, 'a download: no git here');
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  git('init', '-q');
+  assert.deepEqual(buildInfo({ env: {}, root }), none, 'git without commits');
+  git('commit', '-q', '--allow-empty', '-m', 'x');
+  const b = buildInfo({ env: {}, root });
+  assert.equal(b.commit, git('rev-parse', 'HEAD'));
+  assert.ok(Date.now() - Date.parse(b.date) < 60_000);
+});
+
+test('the published image carries its commit and date, the same ones as its labels', () => {
+  const read = (f) => fs.readFileSync(path.resolve(import.meta.dirname, '..', f), 'utf8');
+  const workflow = read('.github/workflows/docker.yml'), dockerfile = read('Dockerfile');
+  for (const [arg, label] of [['OC_COMMIT', 'org.opencontainers.image.revision'], ['OC_BUILD_DATE', 'org.opencontainers.image.created']]) {
+    assert.ok(workflow.includes(`${arg}=\${{ fromJSON(steps.meta.outputs.json).labels['${label}'] }}`), `the workflow sets ${arg}`);
+    for (const line of [`ARG ${arg}=`, `${arg}=$${arg}`, `${label}=$${arg}`]) assert.ok(dockerfile.includes(line), `Dockerfile: ${line}`);
+  }
 });
 
 test('the same or an older release: nothing to show', async (t) => {

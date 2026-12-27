@@ -147,7 +147,7 @@ The named volumes keep transcripts, settings and secrets (`opencaptions-data`) a
 docker rm -f opencaptions
 ```
 
-…then the same `docker run` again: `--pull always` fetches the newest image first. (Without it, Docker reuses the copy it downloaded the first time, however old.)
+…then the same `docker run` again: `--pull always` fetches the newest image first. (Without it, Docker reuses the copy it downloaded the first time, however old. `docker restart` never updates.) Before an event, [check and pin the build](#before-an-event).
 
 ### Docker Compose
 
@@ -396,5 +396,17 @@ Rooms share no state, so no message bus is needed. See [Architecture](architectu
 
 - **Back up the data folder.** It holds transcripts, rooms created from the dashboard, the History, and the passwords and API key (`secrets.json`): `data/` in a clone or Docker, `~/Library/Application Support/OpenCaptions/data` with the Mac app, `%LOCALAPPDATA%\OpenCaptions\data` with the Windows launcher. In a clone, also back up `config/`.
 - **Upgrade:** download the new Mac or Windows version; or `git pull`, then `npm ci --omit=dev` and restart; or `docker compose up -d` with Docker Compose (`git pull && docker compose up -d --build` if you build it yourself); with `docker run`, `docker pull ghcr.io/carraroesteban/opencaptions` and start the container again with your `docker run` line. The dashboard says when a new version is out; in the Mac and Windows apps, **Check for Updates…** or the dashboard's **Update…** (also with `npm run app`) does it in one click: see [Updates](#updates). `UPDATE_CHECK=0` turns the check off; see [New versions](reference/configuration.md#new-versions). Check [CHANGELOG.md](../CHANGELOG.md) for breaking changes first.
-- **Roll back:** `git checkout <previous tag>` and restart.
-- Screens, phones and agents reconnect by themselves after a restart. A restart during a talk loses a few seconds of captions.
+- **Roll back:** `git checkout <previous tag>` and restart; with Docker, see [Before an event](#before-an-event).
+- Screens, phones and agents reconnect by themselves after a restart. A restart during a talk loses a few seconds of captions; the talk goes on with its name and transcript, unless the room had been silent for 5 minutes (`idleCloseSec`) or transcripts aren't stored (`STORE_TRANSCRIPTS=false`).
+
+### Before an event
+
+With Docker. **Restarting a container never updates it**: `docker restart` and `docker compose restart` start the same image again, however old.
+
+1. **Back up** the data folder, and write down the build you have now: **Settings** shows it under the list of sections (`OpenCaptions 1.1.0 · build 74a3d58 (Nov 20, 2026)`), and so does the log: `docker logs opencaptions | grep build` (`docker compose logs opencaptions | grep build`). Images from before builds were shown only say the version.
+2. **Update**, days before and not between talks. With Compose: `docker compose pull`, then `docker compose up -d`. With `docker run`: `docker pull ghcr.io/carraroesteban/opencaptions:latest`, `docker stop opencaptions`, `docker rm opencaptions`, and your `docker run` line again, with the same `-v` options.
+3. **Check the build** in Settings again, and that the dashboard doesn't say "A newer Docker image is available". Offline it can't know, and says nothing.
+4. **Pin it**, so nothing changes during the event. Every build has the tag `sha-` and its 7 characters; versions have theirs (`1.1.0`). With Compose, put `OPENCAPTIONS_TAG=sha-74a3d58` in `.env` (a `docker-compose.yml` from before this setting: change the tag in its `image:` line) and run `docker compose up -d`. With `docker run`, end the line with `ghcr.io/carraroesteban/opencaptions:sha-74a3d58`. Then rehearse with it. The dashboard keeps telling you about newer images; leave them for after the event.
+5. **To go back**, pin the build you wrote down in step 1 the same way. The data stays; if the older build has trouble with it, restore the backup.
+
+Building the image yourself? It says "unknown build" unless you pass its commit: `OC_COMMIT=$(git rev-parse HEAD) OC_BUILD_DATE=$(date -u +%FT%TZ) docker compose up -d --build`.

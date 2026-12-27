@@ -9,7 +9,7 @@ Everything else stays the same: the audience page, the projector, the overlay, t
 | Speech recognition | Gemini 3.5 Transcribe Live (or Live Translate) | Whisper, on this computer. On a Mac with an Apple chip and macOS 26 or later: Apple's own, built into the Mac |
 | Translation, summaries, questions | Gemini Flash-Lite | An open model through Ollama (Gemma 3 by default). On those Macs, translation is Apple's, built in, and Ollama is only for summaries and questions |
 | Needs | An API key and internet | A capable computer; internet only to download the models once |
-| Cost | About US$ 0.54 per room-hour (US$ 2.2 with a translated voice) | Nothing per hour |
+| Cost | About US$ 0.38 per room-hour (US$ 2.2 with a translated voice) | Nothing per hour |
 | Caption delay | About 2–3 s behind the speaker | About 4–5 s on a laptop CPU; with Apple's speech on a Mac, first words in about 1 s, whole sentences about 4 s behind (see [Measured results](#measured-results)) |
 | Rooms per server | 30 tested on one laptop | About one per computer today (see [Limits](#limits)) |
 | Translated voice 🎧 | Gemini's natural voice | On a Mac with Apple's speech: the Mac's own voice reads each translated sentence, like AirPods' Live Translation. Elsewhere: the phone reads the translated captions with its own voice |

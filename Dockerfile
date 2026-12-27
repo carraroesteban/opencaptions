@@ -1,5 +1,6 @@
 # OpenCaptions server image (Linux, amd64/arm64). Published as ghcr.io/carraroesteban/opencaptions (.github/workflows/docker.yml).
 #   docker build -t opencaptions .
+#   docker build --build-arg OC_COMMIT=$(git rev-parse HEAD) --build-arg OC_BUILD_DATE=$(date -u +%FT%TZ) -t opencaptions .   # the dashboard then shows which build it is
 #   docker build --build-arg WITH_YTDLP=1 -t opencaptions .   # + yt-dlp for YouTube demos / latency tests
 # Google's copy of Docker Hub's official image: Docker Hub limits anonymous downloads, and CI builds hit that limit.
 # Pinned to a release with the October 2026 security fixes (src/node-version.js refuses older ones); raise it with
@@ -40,6 +41,12 @@ RUN mkdir -p /app/data && chown -R node:node /app/data /app/config
 
 # OC_DOCKER: the startup message prints a dashboard link with the token (in a container, localhost isn't trusted).
 ENV NODE_ENV=production PORT=8080 HOST=0.0.0.0 OC_DOCKER=1
+# Which build this is, for the startup log and the dashboard (src/updates.js); empty when built without them. Last, so
+# a new commit doesn't rebuild the layers above.
+ARG OC_COMMIT=
+ARG OC_BUILD_DATE=
+ENV OC_COMMIT=$OC_COMMIT OC_BUILD_DATE=$OC_BUILD_DATE
+LABEL org.opencontainers.image.revision=$OC_COMMIT org.opencontainers.image.created=$OC_BUILD_DATE
 USER node
 EXPOSE 8080
 VOLUME ["/app/data"]

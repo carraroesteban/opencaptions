@@ -70,6 +70,10 @@ const L = {
     over: (m, t) => `Va ${m} min pasada · le toca a «${t}»`, startDue: (t) => `Empezar «${t}»`, next: (t, h) => `Siguiente: ${t} · ${h}`, noTalk: 'Sin charla anunciada',
     speech: { translate: 'Subtítulos + voz traducida', transcribe: 'Solo subtítulos' },
     upAvail: (v) => `OpenCaptions ${v} ya está disponible`, upNotes: 'Novedades', upDownload: 'Descargar', upCmd: 'Para actualizar:', upNow: 'Actualizar…',
+    build: (b) => `OpenCaptions ${b.version} · ${buildName(b) || 'compilación desconocida: esta copia no dice de qué commit salió'}`,
+    upImage: (b, now) => `Hay una imagen de Docker más nueva: ${buildName(b)}. Este contenedor usa ${buildName(now)}`, upRestart: 'Reiniciar el contenedor no lo actualiza.', upHow: 'Cómo actualizar…',
+    upDocker: (n) => `${n ? `Hay ${n} ${n === 1 ? 'sala' : 'salas'} en vivo: esperá a que terminen. ` : ''}Los subtítulos se cortan unos segundos mientras cambia el contenedor. En la computadora donde corre Docker:`,
+    upCompose: 'Con Docker Compose, en la carpeta de docker-compose.yml:', upRun: 'Con docker run:', upRunNote: 'Usá tu propia línea de docker run si es distinta: con los mismos -v se conservan las salas, los ajustes y las transcripciones. Si fijaste una versión (OPENCAPTIONS_TAG o la etiqueta de la imagen), cambiala primero.',
     upAsk: (v) => `¿Actualizar a OpenCaptions ${v}?`, upOk: 'Actualizar y reiniciar', upAll: 'Todas las novedades en GitHub',
     upApp: 'Esta versión también mejora la app en sí, que no se actualiza sola: después de actualizar, descargala una vez y reemplazá la que tenés.', upAppLink: 'Descargar la app',
     upAskBody: (live) => `OpenCaptions descarga la versión nueva y se reinicia: los subtítulos se pausan cerca de un minuto${live ? ` en ${live === 1 ? 'la sala en vivo' : `las ${live} salas en vivo`}` : ''}, y los celulares, las pantallas y las computadoras de las salas se reconectan solos. Tus ajustes y transcripciones no cambian.`,
@@ -174,6 +178,10 @@ const L = {
     over: (m, t) => `${m} min over · “${t}” is due`, startDue: (t) => `Start “${t}”`, next: (t, h) => `Next: ${t} · ${h}`, noTalk: 'No talk announced',
     speech: { translate: 'Captions + translated voice', transcribe: 'Captions only' },
     upAvail: (v) => `OpenCaptions ${v} is available`, upNotes: 'What’s new', upDownload: 'Download', upCmd: 'To update:', upNow: 'Update…',
+    build: (b) => `OpenCaptions ${b.version} · ${buildName(b) || 'unknown build: this copy doesn’t say which commit it came from'}`,
+    upImage: (b, now) => `A newer Docker image is available: ${buildName(b)}. This container runs ${buildName(now)}`, upRestart: 'Restarting the container doesn’t update it.', upHow: 'How to update…',
+    upDocker: (n) => `${n ? `${n} ${n === 1 ? 'room is' : 'rooms are'} live: wait until they finish. ` : ''}Captions stop for a few seconds while the container is replaced. On the computer that runs Docker:`,
+    upCompose: 'With Docker Compose, in the folder with docker-compose.yml:', upRun: 'With docker run:', upRunNote: 'Use your own docker run line if it’s different: the same -v options keep the rooms, settings and transcripts. If you pinned a version (OPENCAPTIONS_TAG or the image’s tag), change it first.',
     upAsk: (v) => `Update to OpenCaptions ${v}?`, upOk: 'Update and restart', upAll: 'All the changes on GitHub',
     upApp: 'This version also improves the app itself, which doesn’t update on its own: after updating, download it once and replace the one you have.', upAppLink: 'Download the app',
     upAskBody: (live) => `OpenCaptions downloads the new version and restarts: captions pause for about a minute${live ? ` in ${live === 1 ? 'the live room' : `the ${live} live rooms`}` : ''}, and phones, screens and the rooms’ computers reconnect by themselves. Your settings and transcripts don’t change.`,
@@ -280,12 +288,9 @@ const api = async (method, url, body, { quiet = false } = {}) => {
   return j;
 };
 // First run: the welcome wizard asks for the event name, rooms and languages before showing the dashboard.
-try {
-  const setup = await api('GET', '/api/setup', null, { quiet: true });
-  if (!setup.done && !qs.has('dashboard') && !isCrew) { location.replace('/welcome.html'); await new Promise(() => {}); }
-  if (setup.mode === 'personal' && !isCrew) { location.replace('/me.html'); await new Promise(() => {}); } // "just for me"
-  setLocked(!!setup.locked);
-} catch { /* signed out meanwhile: askToken() shows the sign-in */ }
+if (!me.setup.done && !qs.has('dashboard') && !isCrew) { location.replace('/welcome.html'); await new Promise(() => {}); }
+if (me.setup.mode === 'personal' && !isCrew) { location.replace('/me.html'); await new Promise(() => {}); } // "just for me"
+setLocked(me.setup.locked);
 // Signed out (expired, or signed out from another device): one sign-in screen, then start over.
 let signingIn = false;
 function askToken() {
@@ -460,6 +465,8 @@ function refreshView() {
 }
 addEventListener('hashchange', go);
 
+/** "build abc1234 (Nov 20, 2026)", '' when it isn't known. The short commit is also the image's tag (sha-abc1234). */
+const buildName = (b) => (b?.commit ? `${LANG === 'es' ? 'compilación' : 'build'} ${b.commit.slice(0, 7)}${b.date ? ` (${new Date(b.date).toLocaleDateString(LANG, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })})` : ''}` : ''); // UTC, as in the log
 const fmtDur = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}h ${m}m` : `${m}m ${s % 60}s`; };
 const ago = (ms) => { if (!ms) return '—'; const s = Math.round((Date.now() - ms) / 1000); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`; };
 const sec = (ms) => (ms == null ? '—' : (ms / 1000).toFixed(1) + 's');
@@ -563,22 +570,33 @@ $('ob-hide').onclick = () => { store.set('admin.obHidden', true); $('onboard').c
 
 // A new version on GitHub (src/updates.js): one quiet line with a button that shows what's new, and "Update and
 // restart" when this copy can replace itself (nothing is installed otherwise), or the download, or for a Docker
-// container the command to run.
+// container the commands to run (a newer image there can have the same version number, so the builds are named).
 let updatingTo = '';
 function renderUpdate(up) {
   const el = $('update-note');
   el.classList.toggle('hidden', !up && !updatingTo);
-  if (!up || updatingTo || el.dataset.v === up.version) return; // redrawn only when it changes, so a command stays selectable
-  el.dataset.v = up.version;
+  const v = up && `${up.version} ${up.docker?.build?.commit || ''}`;
+  if (!up || updatingTo || el.dataset.v === v) return; // redrawn only when it changes, so a command stays selectable
+  el.dataset.v = v;
+  if (up.docker) {
+    el.innerHTML = `${esc(upTitle(up))}. ${esc(t.upRestart)} <button type="button" class="update-btn" id="update-now">${esc(t.upHow)}</button>`;
+    $('update-now').addEventListener('click', () => updateNow(up));
+    return;
+  }
   const action = up.canUpdate ? '' : up.command ? ` · ${esc(t.upCmd)} <code>${esc(up.command)}</code>` : ` · <a href="${esc(up.download)}" rel="noopener">${esc(t.upDownload)}</a>`;
   el.innerHTML = `${esc(t.upAvail(up.version))} · <button type="button" class="update-btn${up.canUpdate ? ' primary' : ''}" id="update-now">${esc(up.canUpdate ? t.upNow : t.upNotes)}</button>${action}`;
   $('update-now').addEventListener('click', () => updateNow(up));
 }
+const upTitle = (up) => (up.docker?.build ? t.upImage(up.docker.build, last.build) : t.upAvail(up.version));
 async function updateNow(up) {
   const v = up.version;
   // The release notes as plain text (never as HTML: they come from GitHub), then the link to the whole page.
   const html = `${up.whatsNew ? `<pre class="update-notes">${esc(up.whatsNew)}</pre>` : ''}<p class="u-fs13"><a href="${esc(up.notes)}" target="_blank" rel="noopener">${esc(t.upAll)}</a></p>`
     + (up.app ? `<p class="muted-note">${esc(t.upApp)} <a href="${esc(up.app)}" rel="noopener">${esc(t.upAppLink)}</a></p>` : '');
+  if (up.docker) {
+    const cmd = (label, text) => `<p>${esc(label)}</p><pre class="update-notes">${esc(text)}</pre>`;
+    return void confirmDialog({ title: `${upTitle(up)}.`, body: `${t.upRestart} ${t.upDocker(last?.totals?.live || 0)}`, ok: 'OK', info: true, html: `${cmd(t.upCompose, up.command)}${cmd(t.upRun, up.docker.run)}<p class="muted-note">${esc(t.upRunNote)}</p>${html}` });
+  }
   if (!up.canUpdate) return void confirmDialog({ title: t.upAvail(v), body: '', ok: 'OK', info: true, html });
   if (!(await confirmDialog({ title: t.upAsk(v), body: t.upAskBody(last?.totals?.live || 0), ok: t.upOk, html }))) return;
   const el = $('update-note');
@@ -628,6 +646,7 @@ function render(s) {
   if (!isCrew) (aiSetting ??= aiBadge($('ai-use'), { api })).update(s.aiNow); // the same switch in Settings → AI
   renderNet(s.failover);
   renderUpdate(isCrew ? null : s.update);
+  $('build').textContent ||= t.build(s.build);
   // A free Gemini key out of quota: offer this computer (public/local-mode.js), and keep it in view while it gets ready.
   const lm = localP?.status();
   const quota = s.engine === 'gemini' && s.stages.some((x) => x.alerts?.includes('ai-quota') || x.alerts?.includes('mt-throttled'));

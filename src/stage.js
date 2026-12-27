@@ -5,13 +5,13 @@ import { EventEmitter } from 'node:events';
 import { config } from './config.js';
 import { Chunker, rms } from './audio.js';
 import { CaptionTrack, continueText, lowerWords, namesIn } from './captions.js';
-import { GeminiEngine } from './engines/gemini.js';
+import { GeminiEngine, livePrice } from './engines/gemini.js';
 import { MockEngine } from './engines/mock.js';
 import { LocalEngine } from './engines/local.js';
 import { AppleEngine } from './engines/apple.js';
 import { appleVoice } from './local/apple.js';
 import { SentenceTranslator, translateText } from './translate.js';
-import { guessLang } from './langid.js';
+import { SpokenLang } from './langid.js';
 import { VoiceDetector, MUSIC_BELOW, VOICE_ABOVE, SWING_BELOW, FLUX_BELOW } from './voice.js';
 import { spend, overBudget } from './budget.js';
 import { SlideDeck, readSlide, slidesEnabled } from './slides.js';
@@ -22,15 +22,12 @@ const EMA = (prev, v, a = 0.3) => (prev == null ? v : prev * (1 - a) + v * a);
 const dbfs = (r) => (r > 0 ? `${(20 * Math.log10(r)).toFixed(0)} dBFS` : 'no signal');
 /** What the music detector measured over the last 2 s (src/voice.js), next to the limits it judges by. */
 const heard = (f) => (f ? `brightness spread ${f.spread.toFixed(2)} (music < ${MUSIC_BELOW}, voice > ${VOICE_ABOVE}), loudness swing ${f.swing.toFixed(2)} (music < ${SWING_BELOW}), flux ${f.flux.toFixed(2)} (music < ${FLUX_BELOW}), ${dbfs(Math.sqrt(f.energy))}` : 'not measured yet');
-// Gemini paid tier per minute of streamed audio (pricing page, 2026-10-09). Live Translate: $0.0053 input +
-// $0.0315 output audio. Transcribe Live (TRANSCRIBE_MODEL): $0.005 input + $0.004 output text.
-const USD_PER_SESSION_MIN = { translate: 0.0368, transcribe: 0.009 };
 
 /** "Ana Pérez, Ben Cho y Eva" → ['Ana Pérez', 'Ben Cho', 'Eva'] (agenda speaker fields list several people). */
 export const speakersOf = (s) => String(s || '').split(/\s*(?:[,;&/]|\s+(?:y|and|e)\s+)\s*/).map((n) => n.trim()).filter((n) => n.length > 1 && n.length <= 60);
 
 export class Stage extends EventEmitter {
-  constructor(def, { glossary, store, schedule = null }) {
+  constructor(def, { glossary, store, schedule = null, resume = false }) {
     super();
     this.setMaxListeners(0);
     this.glossary = glossary;
@@ -61,6 +58,7 @@ export class Stage extends EventEmitter {
     this.costUsd = 0;
     this.mtUsdDone = 0; // spend of translators already replaced, so the room's cost never goes down
     this.viewers = 0;
+    this.readers = new Map(); // each screen or phone connected → the caption channels it shows (src/server.js onView)
     // Phones playing the room's own sound (assistive listening, src/server.js): the room's audio as it comes in.
     this.soundListeners = new Set();
     this.logs = [];
@@ -73,7 +71,11 @@ export class Stage extends EventEmitter {
     this.voiceInBreakMs = 0;
     this.voice = new VoiceDetector({ onChange: (s) => { this.#debug(`sound: ${s} · ${heard(this.voice.last)}`); this.#onVoice(s); } });
     this.chunker = new Chunker((c) => this.#onChunk(c));
-    this.#newTalk(def.title || '', false);
+    // The server restarted in the middle of a talk: it goes on, with its name, its times and what was said. After the
+    // silence that ends a talk anyway (idleCloseSec), it's a new one.
+    const saved = resume ? store.lastTalk(def.id, config.idleCloseSec * 1000) : null;
+    this.resumedAt = saved ? Date.now() : 0;
+    this.#newTalk(saved?.title ?? def.title ?? '', false, saved?.speaker, saved);
     this.tick = setInterval(() => this.#housekeeping(), 1000);
   }
 
@@ -326,8 +328,10 @@ export class Stage extends EventEmitter {
   #ensureEngines() {
     if (this.engines.size || this.destroyed || config.aiOff) return;
     if (config.engine === 'gemini' && overBudget()) return; // the 'budget' alert says why
+    if (this.resumedAt && Date.now() - this.resumedAt > config.idleCloseSec * 1000) this.idleClosed = true; // nobody spoke since the restart
     if (this.idleClosed && this.talkSegments > 0) this.#newTalk('', true);
     this.idleClosed = false;
+    this.resumedAt = 0;
     const glossaryVocab = this.#vocabulary();
     const spoken = this.spoken.length ? this.spoken : null;
     this.sessionTargets.forEach((target, i) => {
@@ -395,67 +399,58 @@ export class Stage extends EventEmitter {
     // Live Translate's words come mid-sentence, its capitals are names: only engines that end a sentence at each
     // pause (Transcribe Live, the Mac's, the local one) get theirs lowered.
     const pauses = config.engine !== 'gemini' || this.transcribeOnly;
-    const names = new Set([...this.heardNames, ...this.#vocabulary().flatMap((v) => v.toLowerCase().split(/[^\p{L}\p{N}'’&-]+/u))]);
-    text = continueText(this.said, text, { names, common: pauses ? this.heardWords : undefined, lang: lang || this.curLang || this.source });
+    this.#vocabulary();
+    const names = /** @type {any} */ ({ has: (w) => this.heardNames.has(w) || this.vocab.words.has(w) });
+    text = continueText(this.said, text, { names, common: pauses ? this.heardWords : undefined, lang: lang || this.speech.cur || this.source });
     for (const n of namesIn(text)) if (this.heardNames.size < 2000) this.heardNames.add(n);
     for (const w of lowerWords(text)) if (this.heardWords.size < 5000) this.heardWords.add(w);
     this.said = (this.said + text).slice(-200);
-    // Transcribe Live names no language: in an "auto" room, tell it from the words, so the speaker's own language
-    // is shown as spoken rather than translated into itself (src/langid.js).
-    if (!lang && !this.source) lang = guessLang(text, this.spoken.length ? this.spoken : this.transTargets) || undefined;
-    if (this.spoken.length && !this.spoken.includes(lang)) lang = undefined; // none of the room's: keep the current one
+    // None of the room's: read the words. Transcribe Live 1 names Chinese or Maltese for a few English words.
+    if ((this.spoken.length || this.transcribeOnly) && !this.#roomLangs().includes(lang)) lang = undefined;
     const now = Date.now();
     this.speechMsNoInput = 0;
     if (this.onset?.asr && text.trim()) {
       this.lat.asr = EMA(this.lat.asr, now - this.onset.at);
       this.onset.asr = false;
     }
-    this.tracks.orig.push(text, { finished, lang: lang || this.curLang || this.source });
-    this.#routeLang(text, finished, lang);
+    // Transcribe Live names no language: in an "auto" room, tell it from the words, so the speaker's own language
+    // is shown as spoken rather than translated into itself (src/langid.js).
+    const was = this.speech.cur;
+    const parts = this.speech.feed(text, { lang, finished, langs: this.source ? [] : this.#roomLangs(), open: !this.spoken.length });
+    this.tracks.orig.push(text, { finished, lang: lang || this.speech.cur || this.source });
+    this.#routeParts(parts, finished, was);
+    clearTimeout(this.pendingTimer);
+    if (this.speech.held) this.pendingTimer = setTimeout(() => this.#settleSpeech(), 1500); // speaker paused
   }
 
-  /**
-   * The model reports a language per fragment, and a single English word ("smartphone") inside a Spanish
-   * sentence must not flip every caption track. Fragments in a new language are held back (from the
-   * translated tracks only; the original track already has them) until ~15 characters confirm the switch,
-   * then routed as a block, so no words land in the wrong language on either side of the switch.
-   */
-  #routeLang(text, finished, lang) {
-    const cur = this.curLang;
-    const flushPending = (as) => {
-      const p = this.pendingLang;
-      this.pendingLang = null;
-      clearTimeout(this.pendingTimer);
-      if (p?.text) this.#route(p.text, false, as);
-    };
-    if (!lang || !cur || lang === cur) {
-      if (this.pendingLang) flushPending(cur); // false alarm: it was the same language after all
-      if (!cur && lang) this.curLang = lang;
-      this.#route(text, finished, this.curLang || this.source);
-      return;
-    }
-    if (this.pendingLang && this.pendingLang.lang !== lang) flushPending(cur);
-    this.pendingLang ??= { lang, text: '' };
-    this.pendingLang.text += text;
+  #settleSpeech() {
     clearTimeout(this.pendingTimer);
-    if (this.pendingLang.text.trim().length >= 15) {
-      this.log('info', `speaker switched language: ${cur} → ${lang}`);
-      this.curLang = lang;
-      const p = this.pendingLang;
-      this.pendingLang = null;
-      this.#route(p.text, finished, lang);
-    } else if (finished) {
-      flushPending(cur); // a short word at the end of a turn: keep the current language
-    } else {
-      this.pendingTimer = setTimeout(() => flushPending(this.curLang), 1500); // speaker paused
-    }
+    const was = this.speech?.cur;
+    if (this.speech?.held) this.#routeParts(this.speech.settle(this.#roomLangs()), false, was);
+  }
+
+  /** The languages a room without a fixed one can hear: its spoken list, or its captions'. */
+  #roomLangs() { return this.spoken.length ? this.spoken : this.transTargets; }
+
+  /**
+   * Text goes to the caption tracks in blocks of one language (src/langid.js SpokenLang): a foreign word inside a
+   * sentence doesn't flip them, and words in doubt wait (the original track already has them) so none lands in the
+   * wrong language on either side of a switch.
+   */
+  #routeParts(parts, finished, was) {
+    const now = this.speech.cur;
+    if (was && now !== was) this.log('info', `speaker switched language: ${was} → ${now}`);
+    if (!parts.length && finished) parts = [{ text: '', lang: now }]; // the end of a turn, with no words of its own
+    parts.forEach((p, i) => this.#route(p.text, finished && i === parts.length - 1, p.lang || this.source));
   }
 
   #route(text, finished, spoken) {
-    if (spoken) this.detectedLang = spoken;
+    const switched = spoken && this.routed && spoken !== this.routed;
+    if (spoken) this.detectedLang = this.routed = spoken;
     for (const t of this.transTargets) {
       const want = spoken && t === spoken ? 'pass' : 'mt';
       if (this.route[t] && this.route[t] !== want) this.#switchRoute(t, want);
+      else if (switched && want === 'mt') this.mtQ?.[t]?.flush(); // each language is translated on its own
       this.route[t] = want;
       // Same language as the speaker → the caption is the transcription itself.
       if (want === 'pass') this.#deliver(t, text, finished);
@@ -476,9 +471,7 @@ export class Stage extends EventEmitter {
     if (q && !q.degraded()) {
       q.flush();
       if (q.pending()) {
-        q.detached = track?.detach() || null;
-        clearTimeout(q.detachedTimer);
-        q.detachedTimer = setTimeout(() => { q.detached = null; }, 10000);
+        q.parked.push({ before: q.openId, caption: track?.detach(), at: track?.clock() });
         return;
       }
     }
@@ -500,18 +493,37 @@ export class Stage extends EventEmitter {
         from: this.source,
         to: t,
         vocabulary: this.#vocabulary(),
-        onPartial: (out) => {
-          if (q.detached) return; // the speaker switched to this language meanwhile
+        onPartial: (out, id) => {
+          if (q.parked.some((p) => id < p.before)) return; // the speaker switched to this language meanwhile
           this.#markLatency(t, out);
-          tracks[t]?.replace(out, { lang: t });
+          tracks[t]?.replace(out, { lang: t, start: q.startAt });
         },
-        onFinal: (out) => {
+        // Overlay, projector, embeds and phones all connect as readers; connectors and exports only use finished sentences.
+        wantPartial: () => [...this.readers.values()].some((chs) => chs.includes(t)),
+        // Nobody is reading: the sentence still starts when its first provisional translation would have shown.
+        onSkip: () => {
+          const wait = q.stats.avgMs ?? 600; // no request timed yet: a usual one (docs/latency.md)
+          this.#markLatency(t, q.buf, wait);
+          q.startAt ??= tracks[t]?.clock() + wait;
+        },
+        onFinal: (out, id) => {
           this.#markLatency(t, out);
+          const start = q.startAt;
+          q.startAt = undefined;
           if (this.#macVoice() && this.audioLangs.includes(t)) {
             (this.voices[t] ??= appleVoice(t, (pcm) => this.emit('audio', t, pcm), (m) => this.log('warn', `voice ${t}: ${m}`))).say(out);
           }
-          if (q.detached) { tracks[t]?.finishDetached(q.detached, out, t); q.detached = null; clearTimeout(q.detachedTimer); return; }
-          tracks[t]?.replace(out, { final: true, lang: t });
+          // Said before a switch to this language: it finishes the caption parked then, or gets its own, but never
+          // replaces the speaker's words on screen now.
+          q.parked = q.parked.filter((p) => id < p.before);
+          const late = q.parked[0];
+          if (late) {
+            if (late.caption) tracks[t]?.finishDetached(late.caption, out, t);
+            else tracks[t]?.addFinal({ id: `${t}-${Date.now().toString(36)}-late${id}`, text: out, start: Math.min(start ?? late.at, late.at), end: late.at, lang: t });
+            late.caption = null;
+            return;
+          }
+          tracks[t]?.replace(out, { final: true, lang: t, start });
         },
         onError: (m) => this.log('warn', `translate → ${t}: ${m}`),
         // The primary Live session already translates into this language: use it while text MT is throttled.
@@ -525,9 +537,9 @@ export class Stage extends EventEmitter {
     }
   }
 
-  #markLatency(target, text) {
+  #markLatency(target, text, ahead = 0) {
     if (this.onset?.tr.has(target) && text.trim()) {
-      this.lat.tr[target] = EMA(this.lat.tr[target], Date.now() - this.onset.at);
+      this.lat.tr[target] = EMA(this.lat.tr[target], Date.now() + ahead - this.onset.at);
       this.onset.tr.delete(target);
     }
   }
@@ -544,13 +556,15 @@ export class Stage extends EventEmitter {
       this.onset.asr = false;
     }
     this.tracks.orig.interim(text, { lang: lang || this.source });
-    // The speaker's own language gets the words as they come too, as smooth as the original. Not while a switch
-    // to another language is being confirmed, nor when these words already read as another one.
-    const said = lang || guessLang(text, this.transTargets);
-    const spoken = this.curLang || this.source || said; // a talk's first words: from these words themselves
-    if (!spoken || this.pendingLang || this.route[spoken] === 'mt' || (said && said !== spoken)) return;
+    // The speaker's own language gets the words as they come too, as smooth as the original, after those still held
+    // back. A switch shows here first, in the new language's track, unless a translation is still being written there.
+    const { cur, held } = this.speech;
+    const room = this.#roomLangs();
+    const said = lang || (this.source || (cur && !room.includes(cur)) ? null : this.speech.lean(text, room));
+    const spoken = said || cur || this.source;
+    if (!spoken || (this.route[spoken] === 'mt' && (this.mtQ?.[spoken]?.pending() || this.tracks[spoken]?.cur?.raw))) return;
     this.#markLatency(spoken, text);
-    this.tracks[spoken]?.interim(text, { lang: spoken });
+    this.tracks[spoken]?.interim(`${held} ${text}`.trim(), { lang: spoken });
   }
 
   #onOutput(target, { text, finished }) {
@@ -588,6 +602,7 @@ export class Stage extends EventEmitter {
   }
 
   #flushTracks(translators = true) {
+    if (translators) this.#settleSpeech(); // words still in doubt belong to what ends here
     const mt = this.mtQ || {};
     if (translators) for (const q of Object.values(mt)) q.flush();
     for (const [ch, t] of Object.entries(this.tracks || {})) {
@@ -650,24 +665,35 @@ export class Stage extends EventEmitter {
     return meta;
   }
 
-  #newTalk(title, announce, speaker = '') {
+  /** @param {any} [saved]  the talk to go on with (store.lastTalk) */
+  #newTalk(title, announce, speaker = '', saved = null) {
     if (this.talk && this.talkSegments > 0) { this.#countTalk(Date.now()); this.store.openTalk(this.id, this.#talkMeta(), this.languages); } // final numbers of the talk that ends
     this.#flushTracks();
-    this.talk = { id: new Date().toISOString().replace(/[:.]/g, '-'), title, speaker, startedAt: Date.now() };
+    this.talk = { id: new Date().toISOString().replace(/[:.]/g, '-'), title, speaker, startedAt: Date.now(), ...saved };
     this.speaker = speakersOf(speaker)[0] || ''; // the agenda's first speaker
     this.talkSegments = 0;
     this.talkSpoken = false;
     this.#buildTracks();
     this.slides?.clear(); // a new talk, new slides (the constructor's first talk comes before the deck)
     this.#retireTranslators(); // new translators bind to the new tracks; old ones finish into the old talk
-    this.talk._costAt0 = this.totalCost(); // after the translators reset: this talk's cost starts here
+    this.talk._costAt0 = this.totalCost() - (saved?.costUsd || 0); // after the translators reset: this talk's cost starts here
     this.route = {};
-    this.curLang = null; // the next talk may be in another language
+    this.speech = new SpokenLang(); // the next talk may be in another language
+    this.routed = null;
     this.said = ''; // a new talk starts a new sentence
     this.heardNames = new Set(); // capitalized words heard mid-sentence: names to keep (src/captions.js continueText)
     this.heardWords = new Set(); // words heard in lowercase: only these lose a capital the AI put after a pause
-    this.pendingLang = null;
     clearTimeout(this.pendingTimer);
+    if (saved) {
+      for (const seg of this.store.readTalk(this.id, this.talk.id)) {
+        this.talkSegments++;
+        this.tracks[seg.channel]?.finals.push(seg);
+      }
+      this.talkSpoken = this.talkSegments > 0;
+      // The agenda already named it, or someone did during this slot: it isn't the slot's next talk.
+      const { current } = this.schedule?.slot(this.id) || {};
+      if (current && title && (title === current.title || this.talk.startedAt >= current.start)) this.#markScheduleHandled();
+    }
     this.store.openTalk(this.id, this.#talkMeta(), this.languages);
     if (announce) {
       this.log('info', `new talk started ${title ? `"${title}"` : ''}`.trim());
@@ -694,13 +720,18 @@ export class Stage extends EventEmitter {
    * recognizer spell names and keeps the translator from translating them.
    */
   #vocabulary() {
+    // Asked for at every few words heard: built again only when something in it changed.
+    const from = [this.glossary.data, this.def.vocabulary, this.talk?.title, this.talk?.speaker, this.nextTalk?.title, this.nextTalk?.speaker];
+    if (this.vocab && from.every((x, i) => x === this.vocab.from[i])) return this.vocab.terms;
     const terms = [];
     for (const t of [this.talk, this.nextTalk]) {
       if (!t) continue;
       if (t.title) terms.push(t.title.slice(0, 100));
       for (const n of String(t.speaker || '').split(/\s*(?:[,;&/]|\s+(?:y|and|e)\s+)\s*/)) if (n.length > 1 && n.length <= 60) terms.push(n);
     }
-    return this.glossary.vocabulary([...(this.def.vocabulary || []), ...terms]);
+    this.vocab = { from, terms: this.glossary.vocabulary([...(this.def.vocabulary || []), ...terms]) };
+    this.vocab.words = new Set(this.vocab.terms.flatMap((v) => v.toLowerCase().split(/[^\p{L}\p{N}'’&-]+/u)));
+    return this.vocab.terms;
   }
   #refreshVocabulary() {
     const v = this.#vocabulary();
@@ -793,7 +824,7 @@ export class Stage extends EventEmitter {
     this.#countTalk(now);
     // Cost: every open Gemini session is billed for streamed audio (input + generated output); simulated captions are free.
     if (this.engines.size && !this.gated && config.engine === 'gemini') {
-      const usd = (USD_PER_SESSION_MIN[this.transcribeOnly ? 'transcribe' : 'translate'] / 60) * this.engines.size;
+      const usd = [...this.engines.values()].reduce((a, e) => a + livePrice(e.model).min / 60, 0); // the model in use, after a fallback too
       this.costUsd += usd;
       spend(usd);
     }

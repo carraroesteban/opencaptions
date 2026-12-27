@@ -122,7 +122,7 @@ const DICTS = {
     'Lo fija UPDATE_CHECK=0 en el archivo .env.': 'Turned off by UPDATE_CHECK=0 in the .env file.',
     'Con qué modelo de Gemini se escucha al orador en las salas que traducen los subtítulos como texto (el modo normal).': 'Which Gemini model listens to the speaker in rooms that translate captions as text (the usual mode).',
     'Subtítulos + voz traducida (Live Translate, unos US$ 2,2 por hora de sala)': 'Captions + translated voice (Live Translate, about US$ 2.2 per room-hour)',
-    'Solo subtítulos (Transcribe Live, unos US$ 0,54 por hora de sala)': 'Captions only (Transcribe Live, about US$ 0.54 per room-hour)',
+    'Solo subtítulos (Transcribe Live, unos US$ 0,38 por hora de sala)': 'Captions only (Transcribe Live, about US$ 0.38 per room-hour)',
     'Lo fija TRANSCRIBE_MODEL en el archivo .env.': 'Set by TRANSCRIBE_MODEL in the .env file.',
     'Subtítulos + voz traducida': 'Captions + translated voice', 'Solo subtítulos': 'Captions only',
     // breaks and music

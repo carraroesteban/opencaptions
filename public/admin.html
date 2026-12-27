@@ -11,7 +11,6 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <title>Producción · OpenCaptions</title>
   <link rel="stylesheet" href="/style.css" />
-  <link rel="preload" href="/tokens.css" as="style" /><link rel="preload" href="/fonts/brand.css" as="style" /><!-- style.css @imports them: fetched together, not one after another -->
   <style>
     body { min-height: 100vh; }
 
@@ -352,6 +351,7 @@
     .set-nav a:not([aria-current]) svg.i { color: var(--hue); }
     .set-nav [data-pane='general'] { --hue: var(--c-orange); } .set-nav [data-pane='ai'] { --hue: var(--c-violet); } .set-nav [data-pane='address'] { --hue: var(--c-blue); }
     .set-nav [data-pane='security'] { --hue: var(--c-green); } .set-nav [data-pane='alerts'] { --hue: var(--c-rose); } .set-nav [data-pane='browser'] { --hue: var(--c-teal); }
+    .set-nav #build { margin: 12px 10px 0; }
     .set-panes { overflow: auto; min-width: 0; padding: 6px 30px 30px; }
     .set-pane { display: none; align-content: start; grid-template-columns: minmax(0, 1fr); }
     .set-pane.on, .settings.searching .set-pane.set-hit { display: grid; animation: oc-in .32s var(--ease-out) both; }
@@ -811,6 +811,7 @@
         <a href="#settings/alerts" data-pane="alerts" data-icon="alert">Alertas</a>
           <a href="#settings/browser" data-pane="browser" data-icon="monitor">Este navegador</a>
           <a href="#settings/system" data-pane="system" data-icon="sliders" data-advanced>Sistema</a>
+        <p class="muted-note" id="build" data-no-i18n></p>
       </nav>
       <div class="set-panes">
         <button type="button" class="set-back" id="set-back" data-icon="chevron">Secciones</button>
@@ -908,7 +909,7 @@
           <section class="card setting" data-advanced>
             <div><h3>Modelo de voz</h3><p id="speech-note" data-help>Con qué modelo de Gemini se escucha al orador en las salas que traducen los subtítulos como texto (el modo normal).</p></div>
             <select id="speech-model" aria-label="Modelo de voz" class="u-minw220" data-setup>
-              <option value="transcribe">Solo subtítulos (Transcribe Live, unos US$ 0,54 por hora de sala)</option>
+              <option value="transcribe">Solo subtítulos (Transcribe Live, unos US$ 0,38 por hora de sala)</option>
               <option value="translate">Subtítulos + voz traducida (Live Translate, unos US$ 2,2 por hora de sala)</option>
             </select>
           </section>

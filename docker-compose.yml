@@ -1,7 +1,7 @@
 # OpenCaptions with Docker Compose.
 #
 #   cp .env.example .env            # optional settings: the API key can also be pasted in the dashboard
-#   docker compose up -d            # server on http://localhost:8080 (also how you update: it gets the newest image)
+#   docker compose up -d            # server on http://localhost:8080 (also how you update: it gets the newest image; a restart doesn't)
 #   docker compose logs opencaptions | grep "Open "   # first time: choose the admin password; then a link that signs you in
 #   docker compose --profile tunnel up -d   # + Cloudflare Tunnel (set TUNNEL_TOKEN in .env)
 #
@@ -12,7 +12,11 @@ services:
       context: .
       args:
         WITH_YTDLP: "${WITH_YTDLP:-0}"
-    image: ghcr.io/carraroesteban/opencaptions:latest
+        # Which build the dashboard shows: OC_COMMIT=$(git rev-parse HEAD) OC_BUILD_DATE=$(date -u +%FT%TZ) docker compose up -d --build
+        OC_COMMIT: "${OC_COMMIT:-}"
+        OC_BUILD_DATE: "${OC_BUILD_DATE:-}"
+    # Before an event, pin the build you tested: OPENCAPTIONS_TAG=1.2.3 or sha-abc1234 in .env (docs/deployment.md#before-an-event).
+    image: "ghcr.io/carraroesteban/opencaptions:${OPENCAPTIONS_TAG:-latest}"
     pull_policy: always # `docker compose up -d` gets the newest release; `up -d --build` builds this folder instead
     restart: unless-stopped
     init: true

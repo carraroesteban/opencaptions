@@ -81,7 +81,7 @@ test('the dashboard button switches a server without a key to this computer, wit
   const fakeUrl = `http://127.0.0.1:${/** @type {any} */ (fake.address()).port}`;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-localmode-'));
   fs.copyFileSync('test/fixtures/glossary.json', path.join(dataDir, 'glossary.json')); // tests never write to config/
-  const PORT = 20000 + Math.floor(Math.random() * 2000);
+  const PORT = 18400 + Math.floor(Math.random() * 398);
   const base = `http://127.0.0.1:${PORT}`;
   const srv = spawn(process.execPath, ['src/server.js'], {
     env: {

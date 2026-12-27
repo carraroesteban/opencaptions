@@ -223,9 +223,11 @@ export class SentenceTranslator {
    * @param {(message: string) => void} [o.onError]
    * @param {() => boolean} [o.canFallback] true when a Live session already produces this language, so on
    *   quota errors we hand over to it instead of retrying (see Stage#onOutput).
+   * @param {() => boolean} [o.wantPartial]  false when nobody is reading this language: no provisional translations
+   * @param {() => void} [o.onSkip]  a provisional translation was skipped for that reason
    * @param {(on: boolean) => void} [o.onDegraded]  the Live fallback starts or stops covering this language
    */
-  constructor({ from, to, vocabulary = [], onPartial, onFinal, onError = () => {}, canFallback = () => false, onDegraded }) {
+  constructor({ from, to, vocabulary = [], onPartial, onFinal, onError = () => {}, canFallback = () => false, wantPartial = () => true, onSkip = () => {}, onDegraded }) {
     this.from = from;
     this.to = to;
     this.vocabulary = vocabulary;
@@ -233,11 +235,15 @@ export class SentenceTranslator {
     this.onFinal = onFinal;
     this.onError = onError;
     this.canFallback = canFallback;
+    this.wantPartial = wantPartial;
+    this.onSkip = onSkip;
     this.onDegraded = onDegraded;
-    /** @type {object | null} a caption parked by Stage when the speaker switched to this language */
-    this.detached = null;
-    this.detachedTimer = undefined;
+    /** @type {{ before: number, caption: object | null, at: number }[]} captions parked by Stage at each switch to this language, for the sentences before that id */
+    this.parked = [];
+    this.part = 0; // sentences on two sides of a flush (a language switch) are never translated as one
     this.degradedUntil = 0;
+    /** @type {number | undefined} when the sentence began, kept by Stage while nobody reads this language */
+    this.startAt = undefined;
     this.buf = '';
     this.spoken = from;
     this.openId = 1; // id of the sentence currently being spoken
@@ -289,7 +295,7 @@ export class SentenceTranslator {
     this.#maybePartial();
   }
 
-  flush() { clearTimeout(this.idle); this.#finalize(this.buf); }
+  flush() { clearTimeout(this.idle); this.#finalize(this.buf); this.part++; }
 
   /** A final translation is still coming for text already fed (its track must not be flushed meanwhile). */
   pending() { return this.busyFinal || this.finals.length > 0 || this.buf.trim().length > 0; }
@@ -298,15 +304,21 @@ export class SentenceTranslator {
     this.buf = this.buf.slice(text.length);
     text = text.trim();
     if (!text) return;
-    this.finals.push({ id: this.openId++, text, from: this.spoken });
+    this.finals.push({ id: this.openId++, text, from: this.spoken, part: this.part });
     this.#pumpFinals();
+  }
+
+  /** The queued sentences of one part, taken off the queue. */
+  #nextFinals(part) {
+    const i = this.finals.findIndex((f) => f.part !== part);
+    return this.finals.splice(0, i < 0 ? this.finals.length : i);
   }
 
   async #pumpFinals() {
     if (this.busyFinal || !this.finals.length) return;
     this.busyFinal = true;
     // Fell behind? Merge the backlog into one request so latency stays bounded.
-    const batch = this.finals.splice(0);
+    const batch = this.#nextFinals(this.finals[0].part);
     const item = { id: batch[batch.length - 1].id, text: batch.map((b) => b.text).join(' '), from: batch[0].from };
     let out = null;
     let quotaHits = 0;
@@ -333,7 +345,8 @@ export class SentenceTranslator {
         this.onError?.(`${isQuota(e) ? 'rate limited' : 'error'} (attempt ${attempt + 1}/4): ${(e.message || String(e)).slice(0, 160)}`);
         await sleep(wait);
         // New sentences finished meanwhile? fold them in so we don't fall further behind.
-        if (this.finals.length) { const more = this.finals.splice(0); item.id = more[more.length - 1].id; item.text += ' ' + more.map((b) => b.text).join(' '); }
+        const more = this.#nextFinals(batch[0].part);
+        if (more.length) { item.id = more[more.length - 1].id; item.text += ' ' + more.map((b) => b.text).join(' '); }
       }
     }
     if (out) {
@@ -354,6 +367,7 @@ export class SentenceTranslator {
     const text = this.buf.trim();
     if (this.partialInFlight || this.busyFinal || this.finals.length || this.degraded()) return; // finals first
     if (text.length < 18 || Date.now() - this.lastPartialAt < config.mtPartialMs) return;
+    if (!this.wantPartial()) return this.onSkip();
     if (!limiter.allow(0.6)) return; // keep 40% of the budget for final sentences
     if (config.engine === 'local' && llmBusy()) return; // a local model is already busy: final sentences first
     this.partialInFlight = true;

@@ -67,7 +67,7 @@ flowchart LR
 | Server processing (relay, silence gate, fan-out) | < 5 ms | The event-loop lag on the dashboard shows it. It stays near zero. |
 | Server → Gemini network | 20–200 ms | Distance to Google's edge |
 | **Speech recognition inside the model** | **2–3 s** | The model. It waits for enough context to commit to words. |
-| Translation | Waits for the sentence to end (or a provisional update every `MT_PARTIAL_MS`), plus 0.4–1 s per request | `MT_PARTIAL_MS`, sentence length, provider load |
+| Translation | Waits for the sentence to end (or a provisional update every `MT_PARTIAL_MS`, in the languages someone is reading), plus 0.4–1 s per request | `MT_PARTIAL_MS`, sentence length, provider load |
 | Server → viewers | 10–150 ms | Viewer network |
 
 The model's recognition time is about 80% of the total. That's why hardware and operating system don't matter here. The server's CPU sits under a few percent per room.
@@ -96,13 +96,33 @@ In `text` mode (the default) each room keeps one Gemini Live session open, and t
 
 | | **Transcribe Live** (default since 0.6) | **Live Translate** |
 |---|---|---|
-| Model | `gemini-3.5-transcribe-live` | `gemini-3.5-live-translate-preview` (`GEMINI_MODEL`) |
-| Cost per room-hour of speech | about **US$ 0.54** (US$ 0.005 per minute of audio in, about US$ 0.004 of text out) | about US$ 2.21 (it also speaks a translation) |
+| Model | `gemini-transcribe-live-1` | `gemini-3.5-live-translate-preview` (`GEMINI_MODEL`) |
+| Cost per room-hour of speech | about **US$ 0.38** (US$ 0.0038 per minute of audio in, about US$ 0.0026 of text out) | about US$ 2.21 (it also speaks a translation) |
 | Translated voice in headphones (🎧) | no | yes, in the first caption language |
-| A speaker who switches language mid-talk | captions keep working; the switched-to language's track shows a "translation" into the same language | shown as spoken |
+| A speaker who switches language mid-talk | shown as spoken; the app tells the language from the words, so an answer of one or two unusual words can keep the previous language | shown as spoken |
 | Captions while text translation is rate-limited | that language waits | Live Translate's own translation fills in for the first language |
 
 Prices from Google's pricing page of 9 October 2026. Both take the same glossary and language hint. Transcribe Live connections last about 10 minutes; the app opens a fresh one each time and holds the audio meanwhile. `live` and `hybrid` rooms always use Live Translate: they need its voice.
+
+**Newer models.** Google released a successor to each in December 2026. Transcribe Live 1 is the default; Gemini 4 Live Translate isn't.
+
+| | `TRANSCRIBE_MODEL=gemini-transcribe-live-1` | `GEMINI_MODEL=gemini-4-live-translate` |
+|---|---|---|
+| Replaces | `gemini-3.5-transcribe-live` | `gemini-3.5-live-translate-preview` |
+| Cost per room-hour of speech | about US$ 0.38 (US$ 0.0038 per minute in, 0.0026 out) | the same, about US$ 2.21 |
+| What Google says | a drop-in upgrade, faster at the end of a turn, better with noise | first translation in under 2 s, sessions of up to 60 minutes |
+| Different here | `TRANSCRIPTION_MODE=SMART` is ignored: this model then repeats the whole talk at every turn | |
+
+If Google refuses the new model, or it keeps failing or hears nothing while people talk, the room goes on with the 3.5 one until its session closes, and the room's log says "refused or unavailable". Prices from Google's pricing page of 26 December 2026. To go back to the one before: `TRANSCRIBE_MODEL=gemini-3.5-transcribe-live`. Compare them with your key: `npm run compare-transcribe -- --new`.
+
+**Two people, two languages** (26 December 2026, real API, Spanish and English computer voices, 1 to 3 runs each):
+
+| | 3.5 Transcribe Live | Transcribe Live 1 |
+|---|---|---|
+| Words in the wrong language: interview / rapid turns | 0 % / 2 % | 0 % / 2 % |
+| Talking over each other: words never heard | 52 % | 18 % |
+
+It names the language of each piece, but sometimes one for two people's sentences, or a language nobody speaks: the app checks it against the words.
 
 To choose, open the dashboard's **Settings → AI → Speech model**: **Captions only** (Transcribe Live) or **Captions + translated voice** (Live Translate). Running rooms reconnect with it at once (captions pause a few seconds; the dashboard asks first while a room is live), the choice is kept in `data/setup.json` and **History** can undo it. Or fix it in `.env`, and the dashboard then shows it without letting anyone change it:
 
@@ -119,7 +139,7 @@ TRANSCRIBE_MODEL=off
 | Words wrong (English / Spanish sample) | 0–1.1 % / 0 % | 0.6–2.2 % / 0 %: one real slip ("listen" for "listened"), the rest were missing spaces, now fixed |
 | Speech → first provisional words | 2.8–3.3 s | **1.2–1.3 s** |
 | Speech → finished text (median) | 3.2–3.3 s | 2.9–3.3 s (p90 9.5 s on the talk with long sentences) |
-| Language of each piece of speech | yes | **no**: the app tells it from the words (`src/langid.js`), so the speaker's own language is shown as spoken, not translated into itself |
+| Language of each piece of speech | yes | **no**: the app tells it from the words, adding up what each one says (`src/langid.js`), so the speaker's own language is shown as spoken, not translated into itself |
 | Usage reported in the session | yes, but it doesn't add up to the bill | none: check Google's billing page |
 
 On its own, Transcribe Live waits for a long silence before finishing text (23 s and 48 s on the samples, whose pauses are 0.3–0.6 s), and it ignores `VAD_SILENCE_MS`. So the app tells it when the speaker stops, after 0.3 s of quiet (`VAD_SILENCE_MS` if set), which is how Google says to make it finish text at once ("hybrid VAD"). That brought finished text down to Live Translate's delay.
@@ -151,7 +171,7 @@ Try one change at a time and compare the dashboard latency over a few minutes of
 ## Measure it yourself
 
 - **One room:** `npm run check` prints time-to-first-text for a 25-second sample. In local mode, `npm run local -- --check` prints word error rate and how far the captions trail the speaker.
-- **Live Translate vs Transcribe Live:** `npm run compare-transcribe` plays the bundled talks (English, Spanish, and `samples/tor-talk.wav` if it's there) through both models at once in real time. For each, it prints the words right against the talk's script, the delay from speech to first caption, the language reported per piece, and the cost per hour from the usage Google reports. It takes about 5 minutes and costs about US$ 0.25. The report goes to `data/transcribe-compare-*.json`.
+- **Live Translate vs Transcribe Live:** `npm run compare-transcribe` plays the bundled talks (English, Spanish, and `samples/tor-talk.wav` if it's there) through both models at once in real time. For each, it prints the words right against the talk's script, the delay from speech to first caption, the language reported per piece, and the cost per hour from the usage Google reports. It takes about 5 minutes and costs about US$ 0.25. With `-- --new` it plays them through Google's newer models too, four at once (about US$ 0.45), and `-- --models <a,b>` compares the ones you name. The report goes to `data/transcribe-compare-*.json`.
 - **Live:** open `/demo.html?mode=mic`, speak and read the delay shown on screen.
 - **Many rooms at once, with real talks:**
 

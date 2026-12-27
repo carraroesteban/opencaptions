@@ -65,7 +65,7 @@ test('readSlide sends the picture once for every language, counts its cost, and 
 });
 
 // ---- through the real server ----
-const PORT = 21000 + Math.floor(Math.random() * 2000);
+const PORT = 22400 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 let srv, dataDir;
 before(async () => {

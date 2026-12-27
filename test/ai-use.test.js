@@ -12,7 +12,7 @@ const servers = [];
 after(() => { for (const s of servers) s.kill(); });
 
 async function start(env, setup) {
-  const port = 25000 + Math.floor(Math.random() * 2000);
+  const port = 13600 + Math.floor(Math.random() * 398);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-ai-'));
   if (setup) fs.writeFileSync(path.join(dir, 'setup.json'), JSON.stringify(setup));
   const srv = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(port), ENGINE: 'mock', DATA_DIR: dir, ADMIN_TOKEN: 't', INGEST_TOKEN: 't', PUBLIC_URL: '', GEMINI_API_KEY: '', ...env }, stdio: 'ignore' });

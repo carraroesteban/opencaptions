@@ -82,6 +82,7 @@ flowchart LR
 | `src/audio.js` | PCM16 helpers: the 16 kHz format, sound level (RMS), cutting audio into 100 ms chunks |
 | `src/assist.js` | Audience assistant: *What did I miss?* summaries and *Ask the talk* answers from the transcript (Gemini Flash-Lite), cached and rate-limited, with an extractive fallback |
 | `src/schedule.js` | Agenda: parses CSV/JSON, finds the current and next talk per room; the Stage uses it to name talks automatically |
+| `src/pages.js` | Serves the pages and their code: every script and style under one version (`/v/<version>/…`, cached for good), stylesheets joined, compressed once, and the last five versions kept for pages left open across an update |
 | `public/` | Vanilla JavaScript pages (audience, transcripts, projector, overlay, ingest, dashboard, wizard, event report, demo, style editor), with no build step. `smooth.js` paces words at the speaker's rate and rolls lines up TV-style on every caption display; `speak.js` reads captions aloud with the device's voice. |
 | `scripts/` | The starter the desktop apps run (`start.js`), headless agent, feed, load test, multi-room latency test, Gemini check, local mode launcher (`local.js`), bundled speech server (`local-asr-server.js`) and local check; developer tools for the downloads, icons, diagrams and the accessibility check |
 | `deploy/desktop/` | The Mac app and the Windows launcher, their icons and "Read me" files, packaged by `scripts/package-desktop.js` |
@@ -93,7 +94,7 @@ Every page, who opens it and where it goes next. In Just for me, the event's pag
 | Page | Who | How they get there | Leads to | When something is wrong |
 |---|---|---|---|---|
 | `/` † | Audience | The event's address | A room's captions; the transcripts | |
-| `/s/<room>` † | Audience | The QR code or the address on the room's poster | `/watch.html?stage=<room>` | |
+| `/s/<room>` † | Audience | The QR code or the address on the room's poster | It is `/watch.html?stage=<room>`, at a shorter address | |
 | `/watch.html` † | Audience | A room on `/`, or the QR code | The transcript, *What did I miss?*, the floating window | No room, or an unknown one: back to `/`. A break or music: a banner says so. |
 | `/talks.html`, `/talk.html` | Audience, organizers | `/`, a room's page, the dashboard | A talk's transcript, downloads | Transcripts closed to the audience: only the ones they may read are listed (the talk in progress, or none) |
 | `/screen.html` † | The projector | a room's **Screens & QR** in the dashboard | | A break: a card with the time and the next talk |
@@ -175,11 +176,13 @@ stateDiagram-v2
 | Failure | Detection | Recovery |
 |---|---|---|
 | Gemini ends the connection (about every 10 min, `goAway`) | Server message | Resume with the session handle. Audio is buffered meanwhile, and the old connection's trailing transcriptions are still accepted for 4 s so the words in flight aren't lost. |
-| Network drop to Gemini | Socket close or error | Reconnect with exponential backoff. Up to 12 s of audio is buffered and replayed. Network errors keep the full config and the resume handle. |
+| Network drop to Gemini | Socket close or error | Reconnect with exponential backoff, at most 5 s apart (or the wait a 429 asks for, up to a minute). Up to 12 s of audio is buffered and replayed. Network errors keep the full config and the resume handle. |
 | Connect hangs (blocked network, no `setupComplete`) | 12 s connect timeout | Retry; the dashboard alerts if a session stays connecting for more than 10 s |
 | Model rejects optional config fields | Setup closed with an invalid-argument reason | Retry with a smaller configuration (full → minimal → bare) |
 | Session alive but silent while people talk | Watchdog: 20 s of speech without text | Force a fresh session |
 | Translation throttled (HTTP 429) or slow | Error or timeout | Back off and retry. Provisional updates are dropped first. The primary language temporarily falls back to Live's own translation. |
+| Server killed or restarted mid-talk | The room's newest talk had a caption in the last `IDLE_CLOSE_SEC` | Every finished caption is already on disk; the same talk goes on, and phones get back what was said. Only the sentence in progress is lost. |
+| Disk full, or the data folder can't be written | A failed write | Captions go on, the dashboard alerts (`not-saving`), and what couldn't be saved is kept in memory and written once it can be |
 | Venue network drop | Agent socket closes, or no server message for 6 s (half-dead connection) | The agent reconnects forever and keeps about 15 s of audio |
 | Phone vanishes without closing (Wi-Fi roam, sleep) | No pong to the 25 s ping | The server drops it after about 50 s; slow clients with over 1 MB queued are dropped too. They reconnect and get the history. The phone page also reconnects by itself whenever it comes back from the background (over a second) or from the back/forward cache: until the new history arrives it says **Reconnecting** and dims the text, so a phone that slept never shows a frozen page as live. In the same talk it keeps what was on screen and adds the history after it; away longer than the history reaches, it starts again from the history. |
 | Malformed input (oversized frame, bad URL, stream that isn't live yet) | Socket/stream error | Logged; the connection or pull is closed or retried, the process keeps serving every other room |

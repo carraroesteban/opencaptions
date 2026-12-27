@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fromWall } from '../src/agenda-import.js';
 
-const PORT = 20000 + Math.floor(Math.random() * 2000);
+const PORT = 16800 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 let srv, dataDir;
 const api = async (method, url, body) => {

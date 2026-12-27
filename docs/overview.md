@@ -59,7 +59,7 @@ The design details are in [Architecture](architecture.md), and the reasons behin
 | Delay to original-language captions | first words about 1 s after they're said, the finished sentence about 3 s (measured) |
 | Delay to translated captions | about 3–6 s (measured, with streaming translation) |
 | Rooms per server | Dozens. Tested with 30 simultaneous rooms on one laptop; 3 rooms with 150 phones used 4 % CPU and 124 MB of memory. The limit is the Gemini quota. |
-| Cost | about US$ 0.54 per room-hour of speech (US$ 2.2 with a translated voice in headphones), plus US$ 0.4–0.6 per extra language. A 40-minute English → Spanish talk costs about US$ 0.70. |
+| Cost | about US$ 0.38 per room-hour of speech (US$ 2.2 with a translated voice in headphones), plus US$ 0.4–0.6 per extra language. A 40-minute English → Spanish talk costs about US$ 0.60. |
 | Languages | 82 caption languages, in any pair Gemini supports; the setup wizard suggests Spanish, English and Portuguese. |
 | Runtime dependencies | 7 npm packages, no build step, no database |
 

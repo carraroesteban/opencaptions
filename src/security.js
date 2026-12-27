@@ -115,7 +115,9 @@ export const noteAuthFailure = (req) => {
   const ua = crypto.createHash('sha256').update(String(req.headers?.['user-agent'] || '')).digest('hex').slice(0, 16);
   return authFailIpLimit(ip) && authFailLimit(`${ip}|${ua}`);
 };
-export const wsAllowed = (req) => wsLimit(clientIp(req));
+/** Counted apart for phones, room computers and dashboards: in a venue they share one public IP, and phones
+ * reconnecting must not lock out the computer the captions come from. */
+export const wsAllowed = (req, kind) => wsLimit(`${kind}|${clientIp(req)}`);
 
 // ---------------------------------------------------------------- express middleware
 const FRAME_ANCESTORS = env.FRAME_ANCESTORS || "'self'";

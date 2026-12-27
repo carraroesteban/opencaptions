@@ -18,7 +18,7 @@ OpenCaptions runs on your own computer or server and never reports to its author
 | Captions, to Zoom, YouTube Live, Microsoft Teams or a webhook | The service you connected | Only for integrations you set up | Don't connect them |
 | Alerts (room names and what went wrong, never captions) | ntfy, Telegram, Slack, Discord or a webhook | Only for the channels you set up | Don't set up alerts |
 | The pages and captions, for phones outside your network | Cloudflare, through the tunnel | Only with **Settings → Public address** | Your own HTTPS, or only the venue's Wi-Fi |
-| A request for the latest version number | GitHub (`api.github.com`) | At start and once a day. It carries nothing about you or the event. | **Settings → System → New versions**, or `UPDATE_CHECK=0` |
+| A request for the latest version number | GitHub (`api.github.com`; in Docker also its image registry, `ghcr.io`) | At start and once a day. It carries nothing about you or the event. | **Settings → System → New versions**, or `UPDATE_CHECK=0` |
 | A new version's download | GitHub | Only when you click **Update and Restart** (or the dashboard's **Update…**) | Don't click |
 | One-time downloads: Node.js, the libraries, `cloudflared`, local models | nodejs.org, npm, GitHub, Hugging Face, Ollama | The first time each one is needed | Install them yourself beforehand |
 

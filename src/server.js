@@ -11,14 +11,13 @@ import { openCallApps } from './call-apps.js';
 import express from 'express';
 import compression from 'compression';
 import { WebSocketServer } from 'ws';
-import QRCode from 'qrcode';
 import './preflight.js'; // first: a data folder it can't write to ends here, with the fix
 import { config, normalizeStage, ROOM_COLORS, ROOT, langName, setEngine, writeFileAtomic, fileStages, SHIPPED_STAGES } from './config.js';
 import { Failover } from './failover.js';
 import { LocalMode } from './local/mode.js';
 import { checkKey, saveKey, keyInfo, looksLikeKey, readSecret, saveSecret } from './aikey.js';
 import { textApiOn, textApiInfo, checkTextApi, saveTextApi, looksLikeUrl } from './textapi.js';
-import { startChecks, checkNow, updateInfo, installUpdate, RESTART } from './updates.js';
+import { startChecks, checkNow, updateInfo, installUpdate, RESTART, BUILD, buildLabel } from './updates.js';
 import { Tunnel, tunnelOrigin } from './tunnel.js';
 import * as tty from './tty.js';
 import { Alerts, publicConfig, mergeChannels } from './alerts.js';
@@ -41,11 +40,13 @@ import { budgetInfo } from './budget.js';
 import { Schedule, parseSchedule } from './schedule.js';
 import { History } from './history.js';
 import { slideForViewer } from './slides.js';
+import { pageHtml, serveCode } from './pages.js';
 import { asrInfo, asrReachable } from './local/asr.js';
 import { appleSupported } from './local/apple.js';
 import { llmInfo, llmHealth, chat as localChat } from './local/llm.js';
 import { authMode, tokens, noteAuthFailure, securityHeaders, apiRateLimit, originAllowed, wsAllowed, checkPullUrl, clientIp, setTrustProxy } from './security.js';
 
+const qrcode = async () => (await import('qrcode')).default; // loaded at the first QR code
 const MAX_STAGES = Number(process.env.MAX_STAGES || 60);
 const MAX_VIEWERS = Number(process.env.MAX_VIEWERS || 5000);
 const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
@@ -79,12 +80,13 @@ function validateStage(def) {
   if (def.roomSoundMax !== undefined && !(Number.isInteger(def.roomSoundMax) && def.roomSoundMax >= 1 && def.roomSoundMax <= 5000)) throw new Error('roomSoundMax: 1-5000 listeners');
 }
 
-function addStage(def) {
+// resume: the server is starting, so the room goes on with the talk it was on.
+function addStage(def, { resume = false } = {}) {
   def = normalizeStage(def);
   validateStage(def);
   if (stages.has(def.id)) throw new Error(`stage ${def.id} exists`);
   if (stages.size >= MAX_STAGES) throw new Error(`MAX_STAGES (${MAX_STAGES}) reached`);
-  const st = new Stage(def, { glossary, store, schedule });
+  const st = new Stage(def, { glossary, store, schedule, resume });
   // The dashboard's log covers the rooms it lists: the personal room's log has its talk titles and corrected captions.
   // (No dashboard is connected yet while the saved rooms load.)
   st.on('log', (entry) => { if (admins.size && visibleStages().includes(st)) broadcastAdmin({ type: 'log', ...entry }); });
@@ -161,13 +163,13 @@ if (!process.env.STAGES && fs.existsSync(STAGES_FILE)) {
 // The speech model for Gemini rooms, chosen in Settings (TRANSCRIBE_MODEL in .env fixes it, even empty or off):
 // Transcribe Live for text-mode rooms (the default, cheaper, no translated voice), or Live Translate. Read before the
 // rooms are made.
-const TRANSCRIBE_LIVE = config.transcribeModel || 'gemini-3.5-transcribe-live';
+const TRANSCRIBE_LIVE = config.transcribeModel || 'gemini-transcribe-live-1';
 const transcribeFixed = process.env.TRANSCRIBE_MODEL !== undefined;
-if (!transcribeFixed && typeof setup.transcribeModel === 'string') config.transcribeModel = setup.transcribeModel;
+if (!transcribeFixed && typeof setup.transcribeModel === 'string') config.transcribeModel = setup.transcribeModel && TRANSCRIBE_LIVE; // saved by name: an older default means today's
 const speechModel = () => (config.transcribeModel ? 'transcribe' : 'translate');
 let integrations = null; // created once the rooms exist (below)
 let switchers = null; // vMix / OBS break scenes (src/switcher.js)
-for (const def of initial) addStage(def);
+for (const def of initial) addStage(def, { resume: true });
 switchers = new Switchers({ stages });
 const linkBase = () => config.publicUrl || lanUrl() || `http://localhost:${config.port}`;
 integrations = new Integrations({
@@ -290,25 +292,24 @@ const roomSummary = (s) => ({
   live: s.engines.size > 0 && !s.gated,
 });
 app.get('/api/instance', (req, res) => res.set('Cache-Control', 'no-store').json({ id: DATA_ID }));
-app.get('/api/event', (req, res) => {
-  res.json({
-    name: eventName(),
-    personal: personal(),
-    accent: config.event.accent,
-    publicUrl: publicUrl(req),
-    languages: config.event.languages,
-    audienceAi: audienceAiEnabled,
-    timezone: eventZone(),
-    // Before opensAt and after closesAt the audience pages show the organizers' message instead of the rooms.
-    opensAt: wallMs(setup.opensAt), closesAt: wallMs(setup.closesAt), beforeText: setup.beforeText || '', afterText: setup.afterText || '',
-    publicTranscripts: PUBLIC_TRANSCRIPTS,
-    credit: setup.credit !== false, // "Live captions by OpenCaptions" on the audience pages (Settings → Event)
-    logo: brandUrl('logo'),
-    icon: brandUrl('icon'),
-    cover: brandUrl('cover'),
-    stages: visibleStages().map(roomSummary),
-  });
+const eventInfo = (req) => ({
+  name: eventName(),
+  personal: personal(),
+  accent: config.event.accent,
+  publicUrl: publicUrl(req),
+  languages: config.event.languages,
+  audienceAi: audienceAiEnabled,
+  timezone: eventZone(),
+  // Before opensAt and after closesAt the audience pages show the organizers' message instead of the rooms.
+  opensAt: wallMs(setup.opensAt), closesAt: wallMs(setup.closesAt), beforeText: setup.beforeText || '', afterText: setup.afterText || '',
+  publicTranscripts: PUBLIC_TRANSCRIPTS,
+  credit: setup.credit !== false, // "Live captions by OpenCaptions" on the audience pages (Settings → Event)
+  logo: brandUrl('logo'),
+  icon: brandUrl('icon'),
+  cover: brandUrl('cover'),
+  stages: visibleStages().map(roomSummary),
 });
+app.get('/api/event', (req, res) => res.json(eventInfo(req)));
 
 // ---------------- the event's own pictures (Settings › Event) ----------------
 // logo: on the audience pages instead of OpenCaptions'; icon: the browser tab's, on every page; cover: the picture on
@@ -924,7 +925,7 @@ app.post('/api/stages/:id/ask', getStage, async (req, res) => {
   if (!info) return res.status(404).json({ error: 'unknown talk' });
   try {
     const ip = clientIp(req), browser = String(req.body?.client || '');
-    res.json(await ask({ segs: talkSegs(st, talkId), lang, question: req.body?.question, ip, clientKey: /^[\w-]{8,40}$/.test(browser) ? `${ip}|${browser}` : ip, title: info.title }));
+    res.json(await ask({ segs: talkSegs(st, talkId), key: `${st.id}/${talkId}`, lang, question: req.body?.question, ip, clientKey: /^[\w-]{8,40}$/.test(browser) ? `${ip}|${browser}` : ip, title: info.title }));
   } catch (e) {
     res.status(e.status || 500).json({ error: e.status ? e.message : 'internal error' });
   }
@@ -1052,11 +1053,13 @@ app.post('/api/auth/claim', (req, res) => {
   recordChange({ kind: 'event', summary: 'Admin password chosen (first run)' });
   res.set('Set-Cookie', cookie).json({ ok: true, role: 'admin', device: session.device, crew: tokens.crew });
 });
-// Who this browser is signed in as ({ role: null } when it isn't).
+/** Who this browser is signed in as ({ role: null } when it isn't), and whether the setup is finished: the dashboard needs both first. */
+const meInfo = (who) => (!who || who.role === 'ingest' ? { role: null, sso: oidcEnabled ? oidc.label : null }
+  : { role: who.role, via: who.via, label: who.label, session: who.session?.pid || null, expiresAt: who.session?.expiresAt || null, twoFactor: twoFactorOn(), sso: oidcEnabled ? oidc.label : null, setup: { done: !!setup.done, mode: setup.mode === 'personal' ? 'personal' : 'event', locked: !!setup.locked } });
 app.get('/api/auth/me', (req, res) => {
   const who = identify(req, reqUrl(req));
-  if (!who || who.role === 'ingest') return res.json({ role: null, sso: oidcEnabled ? oidc.label : null });
-  res.json({ role: who.role, via: who.via, label: who.label, session: who.session?.pid || null, expiresAt: who.session?.expiresAt || null, twoFactor: twoFactorOn(), sso: oidcEnabled ? oidc.label : null });
+  if (allows(who, 'admin')) learnAddress(req);
+  res.json(meInfo(who));
 });
 app.post('/api/auth/login', (req, res) => {
   if (!originAllowed(req)) return res.status(403).json({ error: 'refused: this request came from another website' });
@@ -1108,7 +1111,7 @@ app.post('/api/auth/passwords/:which', admin, (req, res) => {
 // Two-factor sign-in for the admin password: start (QR code for the app), confirm with a code, turn off.
 app.post('/api/auth/2fa/start', admin, async (req, res) => {
   const t = startTwoFactor();
-  res.json({ ...t, qr: await QRCode.toString(t.uri, { type: 'svg', margin: 1 }) });
+  res.json({ ...t, qr: await (await qrcode()).toString(t.uri, { type: 'svg', margin: 1 }) });
 });
 app.post('/api/auth/2fa/confirm', admin, (req, res) => {
   try { confirmTwoFactor(req.body?.code); } catch (e) { return res.status(400).json({ error: e.message }); }
@@ -1714,7 +1717,7 @@ app.put('/api/glossary', admin, unlocked, (req, res) => {
 
 app.get('/api/qr.svg', async (req, res) => {
   const text = String(req.query.text || publicUrl(req)).slice(0, 500);
-  const svg = await QRCode.toString(text, { type: 'svg', margin: 1, color: { dark: '#000000', light: '#ffffff' } });
+  const svg = await (await qrcode()).toString(text, { type: 'svg', margin: 1, color: { dark: '#000000', light: '#ffffff' } });
   res.type('image/svg+xml').set('Cache-Control', 'public, max-age=3600').send(svg);
 });
 
@@ -1739,8 +1742,6 @@ app.get('/metrics', crew, (req, res) => { // Prometheus: send `Authorization: Be
   lines.push(`opencaptions_process_cpu_percent ${sys.cpuPct}`, `opencaptions_process_rss_bytes ${sys.rssMB * 1048576}`, `opencaptions_event_loop_lag_p99_ms ${sys.loopLagMs.p99}`, `opencaptions_host_memory_used_percent ${sys.sysMemPct}`, `opencaptions_host_load1 ${sys.load1}`);
   res.type('text/plain').send(lines.join('\n') + '\n');
 });
-
-app.get('/s/:id', (req, res) => res.redirect(`/watch.html?stage=${encodeURIComponent(req.params.id)}`));
 
 // Installable web app: "Add to home screen" on phones, its own window on desktops.
 app.get('/manifest.webmanifest', (req, res) => {
@@ -1768,50 +1769,43 @@ app.get('/manifest.webmanifest', (req, res) => {
 app.get(['/', '/index', '/index.html', '/watch', '/watch.html', '/screen', '/screen.html', '/overlay', '/overlay.html', '/kit', '/kit.html',
   '/report', '/report.html', '/demo', '/demo.html', '/ingest', '/ingest.html', '/s/:id'], (req, res, next) => (personal() ? res.redirect('/me.html') : next()));
 
-// Audience pages: link previews (WhatsApp, Slack, LinkedIn) need the event name and an absolute image URL.
+// The pages (src/pages.js), with what each asks first already in it, instead of one more round trip: the event
+// (public/common.js getEvent) and, on the organizers' pages, who is signed in (public/signin.js whoAmI).
 const htmlEsc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const pageCache = new Map();
 const INDEX_TALKS = /^(1|on|true|yes)$/i.test(process.env.INDEX_TALKS || ''); // talk pages in search engines: the organizer's choice
-app.get(['/', '/index', '/index.html', '/watch', '/watch.html', '/talk', '/talk.html', '/talks', '/talks.html'], (req, res, next) => {
+const AUDIENCE = ['index.html', 'watch.html', 'talk.html', 'talks.html', 'screen.html', 'overlay.html'];
+app.get(['/', '/s/:id', /^\/[a-z]+(\.html)?$/], (req, res, next) => {
+  const name = req.path === '/' ? 'index.html' : req.params.id ? 'watch.html' : req.path.slice(1).replace(/(\.html)?$/, '.html');
+  let html = pageHtml(name);
+  if (!html) return next();
+  // A shared talk page previews as that talk (WhatsApp, Slack, LinkedIn), when its transcript is public.
+  const st = name === 'talk.html' && stages.get(String(req.query.stage || ''));
+  const info = st && req.query.talk && canReadTalk(req, st, String(req.query.talk)) ? talkInfo(st, String(req.query.talk)) : null;
+  if (info?.title) {
+    // Functions, not strings: a title with "$&" or "$'" must not splice the page into the preview.
+    html = html.replace(/<meta property="og:title" content="[^"]*"/, () => `<meta property="og:title" content="${htmlEsc(`${info.title}${info.speaker ? ` · ${info.speaker}` : ''}`)}"`)
+      .replace(/<meta property="og:description" content="[^"]*"/, () => `<meta property="og:description" content="${htmlEsc(`${info.stageName} · %EVENT% · ${info.languages?.length > 1 ? 'Transcript in every language / Transcripción en cada idioma' : 'Transcript / Transcripción'}`)}"`);
+  }
+  if (name === 'talk.html' && !INDEX_TALKS) html = html.replace('<head>', '<head>\n  <meta name="robots" content="noindex" />');
+  if (name === 'index.html' && brand.cover) html = html.replace('<canvas class="ix-art lines" aria-hidden="true"></canvas>', () => `<img class="ix-art" src="${brandUrl('cover')}" alt="" />`); // the event's own picture instead of the lines
+  html = withIcon(html).replaceAll('%EVENT%', () => htmlEsc(eventName()));
+  // Not a password in the link (?token=): the page changes that one for a session (public/signin.js).
+  const who = AUDIENCE.includes(name) ? null : identify(req, new URL('/', 'http://x'));
+  if (allows(who, 'admin')) learnAddress(req);
+  // Link previews need an absolute image address. An odd Host header: nothing made from it in the page.
   const origin = publicUrl(req);
-  if (!/^https?:\/\/[a-z0-9.\-:[\]]+$/i.test(origin)) return next(); // odd Host header: serve the file untouched
-  const name = req.path === '/' ? 'index.html' : req.path.slice(1).replace(/(\.html)?$/, '.html');
-  const file = path.join(ROOT, 'public', name);
-  try {
-    const { mtimeMs } = fs.statSync(file);
-    let hit = pageCache.get(file);
-    if (!hit || hit.mtimeMs !== mtimeMs) pageCache.set(file, (hit = { mtimeMs, html: fs.readFileSync(file, 'utf8') }));
-    let html = hit.html;
-    // A shared talk page previews as that talk (WhatsApp, Slack, LinkedIn), when its transcript is public.
-    const st = name === 'talk.html' && stages.get(String(req.query.stage || ''));
-    const info = st && req.query.talk && canReadTalk(req, st, String(req.query.talk)) ? talkInfo(st, String(req.query.talk)) : null;
-    if (info?.title) {
-      // Functions, not strings: a title with "$&" or "$'" must not splice the page into the preview.
-      html = html.replace(/<meta property="og:title" content="[^"]*"/, () => `<meta property="og:title" content="${htmlEsc(`${info.title}${info.speaker ? ` · ${info.speaker}` : ''}`)}"`)
-        .replace(/<meta property="og:description" content="[^"]*"/, () => `<meta property="og:description" content="${htmlEsc(`${info.stageName} · %EVENT% · ${info.languages?.length > 1 ? 'Transcript in every language / Transcripción en cada idioma' : 'Transcript / Transcripción'}`)}"`);
-    }
-    if (name === 'talk.html' && !INDEX_TALKS) html = html.replace('<head>', '<head>\n  <meta name="robots" content="noindex" />');
-    if (name === 'index.html' && brand.cover) html = html.replace('<canvas class="ix-art lines" aria-hidden="true"></canvas>', () => `<img class="ix-art" src="${brandUrl('cover')}" alt="" />`); // the event's own picture instead of the lines
-    res.type('html').set('Cache-Control', 'no-cache').send(withIcon(html)
-      .replaceAll('content="/brand/', `content="${origin}/brand/`)
-      .replaceAll('%EVENT%', htmlEsc(eventName())));
-  } catch { next(); }
+  if (/^https?:\/\/[a-z0-9.\-:[\]]+$/i.test(origin)) {
+    const embed = (key, value) => `  <meta name="oc-${key}" content="${htmlEsc(JSON.stringify(value))}" />\n`;
+    html = html.replaceAll('content="/brand/', `content="${origin}/brand/`)
+      .replace('</head>', () => `${embed('event', eventInfo(req))}${allows(who, 'crew') ? embed('me', meInfo(who)) : ''}</head>`);
+  }
+  res.type('html').set('Cache-Control', who ? 'private, no-cache' : 'no-cache').send(html);
 });
-// The event's tab icon on the other pages too (only once there is one: until then they're served as they are, below).
-app.get(/^\/(admin|demo|ingest|kit|me|overlay|report|screen|style|welcome)(\.html)?$/, (req, res, next) => {
-  if (!brand.icon) return next();
-  const file = path.join(ROOT, 'public', `${req.path.slice(1).replace(/\.html$/, '')}.html`);
-  try {
-    const { mtimeMs } = fs.statSync(file);
-    let hit = pageCache.get(file);
-    if (!hit || hit.mtimeMs !== mtimeMs) pageCache.set(file, (hit = { mtimeMs, html: fs.readFileSync(file, 'utf8') }));
-    res.type('html').set('Cache-Control', 'no-cache').send(withIcon(hit.html));
-  } catch { next(); }
-});
+app.get('/v/*file', serveCode);
 app.use(express.static(path.join(ROOT, 'public'), {
   extensions: ['html'],
-  // Fonts and pictures don't change between releases: phones keep them a day. Code and pages carry no version in
-  // their names, so they're no-cache (asked for every load, a 304 when unchanged). Not max-age=0: Cloudflare's
+  // Fonts and pictures don't change between releases: phones keep them a day. Code asked for without its version
+  // (the pages name it with one, above) is no-cache (asked for every load, a 304 when unchanged). Not max-age=0: Cloudflare's
   // default 4-hour browser cache rewrites that one, and phones kept the old version for hours after an update.
   setHeaders: (res, file) => res.setHeader('Cache-Control', /[\\/]public[\\/](fonts|brand)[\\/]/.test(file) ? 'public, max-age=86400' : 'no-cache'),
 }));
@@ -1916,6 +1910,7 @@ function snapshot() {
     ai: keyInfo(),
     aiNow: aiNow(),
     budget: budgetInfo(), // hosted test instances: this week's AI spend and its cap (BUDGET_USD_WEEK)
+    build: BUILD, // version, commit and date of what's running (not on /healthz: that one is public)
     update: updatesOn() ? updateInfo() : null,
     publicUrl: config.publicUrl, // '' = none: QR codes use the address the page was opened with
     setupDone: !!setup.done,
@@ -2002,8 +1997,12 @@ const reject = (socket, code, msg) => { socket.write(`HTTP/1.1 ${code} ${msg}\r\
 const WHO = { ingest: 'a room computer', view: 'a phone', admin: 'a dashboard' };
 const refusedAt = new Map();
 const refused = (kind, why) => {
-  if (Date.now() - (refusedAt.get(kind + why) || 0) < 60_000) return;
-  refusedAt.set(kind + why, Date.now());
+  const now = Date.now();
+  if (now - (refusedAt.get(kind + why) || 0) < 60_000) return;
+  // `why` has what the client sent (its Origin): made-up ones must fill neither the memory nor the log.
+  if (refusedAt.size >= 100) for (const [k, t] of refusedAt) if (now - t >= 60_000) refusedAt.delete(k);
+  if (refusedAt.size >= 100) return;
+  refusedAt.set(kind + why, now);
   console.log(`[connections] refused ${WHO[kind]}: ${why}`);
 };
 let viewerCount = 0;
@@ -2016,7 +2015,7 @@ server.on('upgrade', (req, socket, head) => {
   const kind = { '/ws/ingest': 'ingest', '/ws/view': 'view', '/ws/admin': 'admin' }[url.pathname];
   if (!kind) return socket.destroy();
   if (stopping) return reject(socket, 503, 'Service Unavailable');
-  if (!wsAllowed(req)) { refused(kind, `too many connections from ${clientIp(req)}`); return reject(socket, 429, 'Too Many Requests'); }
+  if (!wsAllowed(req, kind)) { refused(kind, `too many connections from ${clientIp(req)}`); return reject(socket, 429, 'Too Many Requests'); }
   if (kind !== 'view' && !originAllowed(req)) {
     refused(kind, `its page is on ${String(req.headers.origin).slice(0, 120)}, this server answers as ${String(req.headers['x-forwarded-host'] || req.headers.host).slice(0, 120)} (set PUBLIC_URL or ALLOWED_ORIGINS to the address people open)`);
     return reject(socket, 403, 'Forbidden');
@@ -2120,6 +2119,7 @@ function onView(ws, url) {
     const langs = (url.searchParams.get('langs') || url.searchParams.get('lang') || 'orig').split(',').filter(Boolean);
     const map = Object.fromEntries(langs.map((l) => [l, st.channelFor(l)]));
     subs = [...new Set(Object.values(map))];
+    st.readers.set(ws, subs);
     const a = url.searchParams.get('audio');
     audioCh = a && a !== '0' && a !== 'orig' ? st.channelFor(a) : null;
     if (!st.audioLangs.includes(audioCh)) audioCh = null; // only languages with a Live voice session
@@ -2195,6 +2195,7 @@ function onView(ws, url) {
     clearInterval(ping);
     st.soundListeners.delete(sound);
     st.viewers--;
+    st.readers.delete(ws);
     viewerCount--;
     st.off('caption', onCaption);
     st.off('audio', onAudio);
@@ -2212,6 +2213,7 @@ function onAdmin(ws, who) {
   ws.crew = who?.role !== 'admin'; // gets audio addresses without their keys
   admins.add(ws);
   sendJson(ws, { type: 'logs', logs: visibleStages().flatMap((s) => s.logs).sort((a, b) => a.t - b.t).slice(-150) });
+  sendJson(ws, { type: 'status', ...(ws.crew ? forCrew(snapshot()) : snapshot()) }); // now, not at the next second's
   // Heartbeat, like the viewers': a laptop that slept or lost the Wi-Fi without closing is dropped after ~50 s.
   let alive = true;
   ws.on('pong', () => { alive = true; });
@@ -2250,7 +2252,7 @@ server.listen(config.port, config.host, () => {
   if (savedTunnel && ['quick', 'token'].includes(savedTunnel.mode)) startTunnel(savedTunnel.mode, savedTunnel.host || '');
   const local = `${tls ? 'https' : 'http'}://localhost:${config.port}`;
   const shared = config.publicUrl || lanUrl() || local;
-  console.log(`\n${tty.title(config.event.named ? config.event.name : '')} ${tty.c.gray(`v${VERSION}`)}\n`);
+  console.log(`\n${tty.title(config.event.named ? config.event.name : '')} ${tty.c.gray(buildLabel())}\n`);
   tty.ok(`Ready on ${tty.c.bold(local)}`);
   console.log('');
   const ai = config.engine === 'gemini' ? `Gemini ${tty.c.gray(`· ${config.model}${config.transcribeModel ? ` · ${config.transcribeModel} (text mode)` : ''}`)}`
@@ -2325,6 +2327,7 @@ function shutdown(code = 0) {
   tunnel.stop();
   switchers?.stop();
   for (const id of [...stages.keys()]) removeStage(id, 'server restarting');
+  store.flush(); // a last try, if the disk was failing
   let open = wss.clients.size;
   if (!open) process.exit(code);
   for (const ws of wss.clients) {

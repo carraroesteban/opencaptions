@@ -14,7 +14,7 @@ import { openAudio } from '../src/pull.js';
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].find((p) => p && fs.existsSync(p));
 const skip = CHROME ? false : 'Chrome not found (set CHROME=/path/to/chrome)';
-const PORT = 31000 + Math.floor(Math.random() * 2000);
+const PORT = 19200 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let srv, chrome, cdp, ingest, audio, dataDir, profile, page;
@@ -180,4 +180,16 @@ test('a failed request says why: the server message, or a plain one for a proxy 
   assert.match(r[1], /OpenCaptions/);
   assert.equal(r[2], r[1], 'a 5xx without a message never shows the proxy status text');
   assert.equal(r[3], 'Not Found');
+});
+
+test('the QR code\'s address opens the room in the language it asks for, under the page\'s usual address', { skip }, async () => {
+  const p = await tab();
+  try {
+    await p.send('Page.enable');
+    await p.send('Page.navigate', { url: `${base}/s/main?lang=es` });
+    await p.until("document.querySelectorAll('#text span[data-id]').length > 0", 15000);
+    assert.equal(await p.evaluate('location.pathname + location.search'), '/watch.html?lang=es&stage=main');
+    assert.equal(await p.evaluate("document.getElementById('text').lang"), 'es');
+    assert.equal(await p.evaluate("performance.getEntriesByType('resource').filter((r) => /api\\/event/.test(r.name)).length"), 0, 'the event came with the page');
+  } finally { p.close(); }
 });

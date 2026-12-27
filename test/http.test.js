@@ -8,10 +8,13 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import zlib from 'node:zlib';
+import WebSocket from 'ws';
 
-const PORT = 18000 + Math.floor(Math.random() * 2000);
+const PORT = 18000 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 // Tests never write to config/: the agenda and glossary live in the temp data dir.
+const OLD = 'aaaaaaaaaaaa'; // a version of the pages this data folder served before an update
+const seedOldPages = (dir) => { fs.mkdirSync(path.join(dir, 'pages')); fs.writeFileSync(path.join(dir, 'pages', `${OLD}.json.gz`), zlib.gzipSync(JSON.stringify({ 'common.js': 'export const old = 1;' }))); };
 const seedGlossary = (dir) => { const f = path.join(dir, 'glossary.json'); fs.copyFileSync('test/fixtures/glossary.json', f); return f; };
 let srv;
 let dataDir;
@@ -28,6 +31,7 @@ const get = (url, headers = {}) => new Promise((resolve, reject) => {
 
 before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-http-'));
+  seedOldPages(dataDir);
   srv = spawn(process.execPath, ['src/server.js'], {
     env: { ...process.env, PORT: String(PORT), ENGINE: 'mock', DATA_DIR: dataDir, SCHEDULE: path.join(dataDir, 'schedule.json'), GLOSSARY: seedGlossary(dataDir), ADMIN_TOKEN: 't', INGEST_TOKEN: 't', PUBLIC_URL: '', GEMINI_API_KEY: '' },
     stdio: 'ignore',
@@ -63,6 +67,88 @@ test('static files go out compressed; fonts and pictures are kept a day, code re
   assert.equal(js.headers['cache-control'], 'no-cache', 'no version in the name: phones must ask again (and a proxy may not stretch it)');
   assert.equal((await get(`${base}/common.js`)).headers['content-encoding'], undefined, 'a client that asks for nothing gets it plain');
   for (const f of ['/fonts/brand.css', '/brand/icon.svg']) assert.match((await get(base + f)).headers['cache-control'], /max-age=86400/, f);
+});
+
+test('every page names its code by one version, all of it at once: imports, stylesheets and preloads', async () => {
+  const seen = new Map();
+  for (const page of ['/', '/s/main', '/talk.html', '/talks.html', '/admin.html', '/kit.html', '/style.html', '/ingest.html', '/demo.html', '/screen.html', '/overlay.html', '/welcome.html', '/me.html', '/report.html']) {
+    const { body } = await get(base + page);
+    const refs = [...body.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]);
+    const version = refs[0].split('/')[2];
+    assert.match(version, /^[0-9a-f]{12}$/, page);
+    const todo = refs.filter((r) => r.endsWith('.js')), needed = new Set();
+    for (const ref of refs) assert.ok(ref.startsWith(`/v/${version}/`), `${page}: ${ref}`);
+    for (const ref of refs.filter((r) => r.endsWith('.css'))) {
+      const css = await get(base + ref);
+      assert.equal(css.status, 200, ref);
+      assert.doesNotMatch(css.body, /@import url/, `${ref}: one file, not a chain`);
+    }
+    while (todo.length) {
+      const ref = todo.pop();
+      if (needed.has(ref)) continue;
+      needed.add(ref);
+      if (!seen.has(ref)) seen.set(ref, await get(base + ref));
+      const js = seen.get(ref);
+      assert.equal(js.status, 200, ref);
+      assert.match(js.headers['cache-control'], /immutable/);
+      for (const [, x] of js.body.matchAll(/(?:from |import |addModule\()'(\/[^']+\.js)'/g)) {
+        assert.ok(x.startsWith(`/v/${version}/`), `${ref} loads ${x}: old and new files could mix`);
+        if (!x.endsWith('/pcm-worklet.js')) todo.push(x);
+      }
+    }
+    const preloaded = [...body.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(preloaded.sort(), [...needed].sort(), `${page}: each module preloaded, once`);
+  }
+});
+
+test('versioned code is compressed as the browser asks, and says so to caches', async () => {
+  const ref = (await get(`${base}/`)).body.match(/\/v\/\w+\/common\.js/)[0];
+  const plain = await get(base + ref);
+  assert.equal(plain.headers['content-encoding'], undefined);
+  for (const [enc, un] of [['br', zlib.brotliDecompressSync], ['gzip', zlib.gunzipSync]]) {
+    const raw = await new Promise((resolve) => { http.get(base + ref, { headers: { 'accept-encoding': enc } }, (res) => { const b = []; res.on('data', (d) => b.push(d)); res.on('end', () => resolve({ headers: res.headers, body: Buffer.concat(b) })); }); });
+    assert.equal(raw.headers['content-encoding'], enc);
+    assert.equal(raw.headers.vary, 'Accept-Encoding');
+    assert.equal(un(raw.body).toString(), plain.body, enc);
+  }
+});
+
+test('a page left open across an update still gets its own files, never the new ones mixed in', async () => {
+  const old = await get(`${base}/v/${OLD}/common.js`);
+  assert.equal(old.body, 'export const old = 1;');
+  assert.match(old.headers['cache-control'], /immutable/);
+  const now = (await get(`${base}/`)).body.match(/\/v\/(\w+)\//)[1];
+  assert.ok(fs.existsSync(path.join(dataDir, 'pages', `${now}.json.gz`)), 'this version is kept for the next update');
+  // A version from another data folder: no module of today's, but what a page loads later on its own works.
+  const gone = await get(`${base}/v/bbbbbbbbbbbb/common.js`);
+  assert.equal(gone.status, 404);
+  assert.equal(gone.headers['cache-control'], 'no-store', 'a proxy must not remember it');
+  for (const f of ['pcm-worklet.js', 'pip.css']) {
+    const r = await get(`${base}/v/bbbbbbbbbbbb/${f}`);
+    assert.equal(r.status, 200, f);
+    assert.equal(r.headers['cache-control'], 'no-store', f);
+  }
+  for (const f of ['../server.js', '%2e%2e/%2e%2e/package.json', 'x.js']) assert.equal((await get(`${base}/v/${now}/${f}`)).status, 404, f);
+});
+
+test('the QR code\'s address answers with the page itself, the event already in it', async () => {
+  const r = await get(`${base}/s/main`);
+  assert.equal(r.status, 200, 'no redirect: a round trip less');
+  const ev = JSON.parse(r.body.match(/<meta name="oc-event" content="([^"]*)"/)[1].replace(/&#(\d+);/g, (m, c) => String.fromCharCode(c)));
+  assert.deepEqual(ev, await (await fetch(`${base}/api/event`)).json());
+  assert.doesNotMatch(r.body, /name="oc-me"/, 'who is signed in stays out of the audience\'s pages');
+});
+
+test('the dashboard gets its rooms as soon as it connects, not at the next second\'s update', async () => {
+  for (let i = 0; i < 4; i++) {
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/admin`);
+    const types = [];
+    ws.on('message', (d) => types.push(JSON.parse(d).type));
+    await new Promise((r) => ws.once('message', r));
+    await new Promise((r) => setTimeout(r, 100));
+    ws.close();
+    assert.deepEqual(types.slice(0, 2), ['logs', 'status']);
+  }
 });
 
 test('manifest is named after the event', async () => {
@@ -205,7 +291,7 @@ test('the speech model is chosen from the dashboard, saved, and can be undone', 
   assert.ok(r.change, 'recorded in the change log');
   assert.equal((await fetch(`${base}/api/history/${r.change}/undo`, { method: 'POST' })).status, 200);
   assert.equal((await setup()).speechModel, 'transcribe');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'setup.json'), 'utf8')).transcribeModel, 'gemini-3.5-transcribe-live');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'setup.json'), 'utf8')).transcribeModel, 'gemini-transcribe-live-1');
 });
 
 test('“ask the talk” is limited per browser, not per venue IP', async () => {

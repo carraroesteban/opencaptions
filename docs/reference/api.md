@@ -94,7 +94,7 @@ Every JSON error response has the shape:
 |---|---|---|---|
 | API requests | `RATE_LIMIT_API` | 300 / 60 s | State-changing (non-`GET`/`HEAD`) requests under `/api`. Skipped for trusted localhost. Exceeding it returns `429 {"error":"too many requests"}` with `Retry-After: 60`. |
 | Failed logins | `RATE_LIMIT_AUTH_FAIL`, `RATE_LIMIT_AUTH_FAIL_IP` | 20 / 10 min per IP and browser, 100 per IP | Failed admin/ingest token checks (HTTP and WebSocket). Exceeding it returns `429 {"error":"too many failed attempts"}` with `Retry-After: 600`, *before* the real 401/close is even evaluated. |
-| WebSocket connects | `RATE_LIMIT_WS` | 6000 / 60 s | Every `/ws/*` upgrade attempt, any kind. Exceeding it rejects the upgrade with HTTP `429`. |
+| WebSocket connects | `RATE_LIMIT_WS` | 6000 / 60 s | Every `/ws/*` upgrade attempt, counted apart for phones, room computers and dashboards. Exceeding it rejects the upgrade with HTTP `429`. |
 
 Viewer traffic (`GET` requests, `/ws/view` beyond the connection-flood limit above) is deliberately **not**
 rate-limited per IP — venue Wi-Fi puts hundreds of phones behind one public IP.
@@ -176,7 +176,7 @@ All of these require sign-in as admin, except the live controls the crew may als
 
 | Method & path | Notes |
 |---|---|
-| `GET /api/status` | Full snapshot: every stage's [`status()`](#stage-status-object) plus server totals. Powers the production dashboard, polled here on load and then pushed over `WS /ws/admin`. |
+| `GET /api/status` | Full snapshot: every stage's [`status()`](#stage-status-object) plus server totals and `build`: `{ version, commit, date }` of what's running (`commit` is `""` when this copy doesn't know it; not on the public `/healthz`). Powers the production dashboard, polled here on load and then pushed over `WS /ws/admin`. |
 | `PUT /api/stages/order` | Body `{ "ids": [id, …] }`: the rooms' order everywhere (the dashboard, the audience's list, the QR kit). Recorded in the history (`rooms.order`). `423` in Event mode. |
 | `POST /api/stages` | Create a room. |
 | `PATCH /api/stages/:id` | Update a room (partial body — only sent fields change). |
@@ -530,7 +530,7 @@ curl -X POST http://localhost:8080/api/stages/main/ask \
 |---|---|---|---|
 | `GET` | `/api/auth/config` | public | What the sign-in screen offers: `{ "password": bool, "sso": "Google" \| null, "claim": "open" \| "expired" \| "no" }` (`password: false` with `OIDC_ONLY=1`; `claim`: see below). |
 | `POST` | `/api/auth/claim` | public, same origin only | First run: the person who installed it chooses the admin password in the browser. Only while `claim` is `open`: the admin password was generated, never chosen, the wizard isn't finished, and the server started less than an hour ago. Body `{ "password", "device"? }` (10–200 characters). Replaces the generated admin password, signs this browser in as admin and returns `{ ok, role, device, crew }` (`crew`: the crew password). `400` for a short password, `409` once it's no longer open or with `OIDC_ONLY=1`. |
-| `GET` | `/api/auth/me` | public | Who this browser is: `{ role: "admin" \| "crew" \| null, via: "local" \| "session" \| "token" \| "off", label, session, expiresAt, twoFactor, sso }`. |
+| `GET` | `/api/auth/me` | public | Who this browser is: `{ role: "admin" \| "crew" \| null, via: "local" \| "session" \| "token" \| "off", label, session, expiresAt, twoFactor, sso, setup }`. `setup` (signed in only) is `{ done, mode, locked }`. |
 | `POST` | `/api/auth/login` | public | Body `{ "password", "device"?: "Stage left tablet", "code"?: "123456" }`. Sets the session cookie and returns `{ ok, role, device }`. `401 { "error": "wrong password" }`; with two-factor on and no code, `401 { "need": "code" }`; wrong code, `401 { "need": "code", "error": "wrong code" }`. Failures count towards the lockout (`429`). `403` from another website's `Origin`. |
 | `POST` | `/api/auth/logout` | public | Ends this browser's session and clears the cookie. |
 | `GET` | `/api/auth/sessions` | admin | Signed-in devices, most recently active first: `{ id, role, device, via: "password" \| "sso", createdAt, lastSeen, expiresAt, current }`. Never the cookie. |
@@ -652,7 +652,8 @@ curl -X PUT http://localhost:8080/api/glossary \
 | Method & path | Auth | Notes |
 |---|---|---|
 | `GET /api/qr.svg` | Public | `?text=` (≤ 500 chars, default = the server's public URL). Returns an SVG QR code, `Cache-Control: public, max-age=3600`. |
-| `GET /s/:id` | Public | Short link → `302` redirect to `/watch.html?stage=:id` (what the printed/QR-coded audience link points to). |
+| `GET /s/:id` | Public | Short link (what the printed/QR-coded audience link points to): answers with the room's page itself, without a redirect; the page then shows its usual address, `/watch.html?stage=:id`. Takes the same parameters (`?lang=es`). |
+| `GET /v/<version>/<file>` | Public | The pages' scripts and styles, cached for good (`immutable`). The pages name them; the version changes when any of them does, and the last five stay available for pages left open across an update. |
 | `GET /manifest.webmanifest` | Public | Web app manifest named after the event (install to home screen). Audience pages (`/`, `/watch.html`, `/talk.html`, `/talks.html`) are served with the event name and absolute `og:image` URLs filled in for link previews; the base is `PUBLIC_URL`, or the request's host when that looks like a plain hostname. |
 | static files | Public | `public/` is served at `/` (extensionless, e.g. `/watch` ≡ `/watch.html`). From `samples/`, only the two bundled test talks: `/samples/talk-en.wav` and `/samples/talk-es.wav` (recordings copied there to pull stay private). |
 | `/api/*` (unmatched) | — | `404 {"error":"not found"}`. |
@@ -949,7 +950,7 @@ inside every `admin` `status` broadcast:
 | `sound` | string | What the room sounds like to the music detector: `voice`, `music`, `quiet` or `unknown`. |
 | `lastSpeechAt`, `lastCaptionAt` | number | Epoch ms. |
 | `latency` | object | `{ asr: ms\|null, tr: { <lang>: ms } }` — smoothed speech→caption / speech→translation latency. |
-| `engines` | object[] | One per running model session: `{ target, state, level, reconnects, resumes, errors, lastError, connectedAt, stateSince, audioMs, tokens, … }`. `state` ∈ `idle`\|`connecting`\|`live`\|`reconnecting`\|`resuming`; `stateSince` (epoch ms) is when it last changed `state` (the stage's `alerts` uses it to tell a slow `connecting`/`resuming` from a fresh one). The stage's `alerts` also treat a hypothetical `error` state as reconnecting-like, but no engine currently emits it — failures instead increment `errors`/`lastError` and trigger a reconnect. |
+| `engines` | object[] | One per running model session: `{ model, target, state, level, reconnects, resumes, errors, lastError, connectedAt, stateSince, audioMs, tokens, … }`. `state` ∈ `idle`\|`connecting`\|`live`\|`reconnecting`\|`resuming`; `stateSince` (epoch ms) is when it last changed `state` (the stage's `alerts` uses it to tell a slow `connecting`/`resuming` from a fresh one). The stage's `alerts` also treat a hypothetical `error` state as reconnecting-like, but no engine currently emits it — failures instead increment `errors`/`lastError` and trigger a reconnect. |
 | `viewers` | number | Currently connected `/ws/view` sockets for this room. |
 | `roomSound`, `roomSoundMax`, `roomSoundListeners` | boolean, number, number | Whether phones can play the room's sound, how many may at once, and how many are now. |
 | `audioMinIn` | number | Minutes of audio received so far. |
