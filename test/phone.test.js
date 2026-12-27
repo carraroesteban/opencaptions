@@ -14,7 +14,7 @@ import { openAudio } from '../src/pull.js';
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].find((p) => p && fs.existsSync(p));
 const skip = CHROME ? false : 'Chrome not found (set CHROME=/path/to/chrome)';
-const PORT = 31000 + Math.floor(Math.random() * 2000);
+const PORT = 19200 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let srv, chrome, cdp, ingest, audio, dataDir, profile, page;

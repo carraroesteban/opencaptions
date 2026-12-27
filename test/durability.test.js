@@ -113,7 +113,7 @@ test('whole agendas stay in the history file, not in memory, and can still be un
 });
 
 test('made-up origins don’t fill the log', async (t) => {
-  const dir = tmp(t), port = 39000 + Math.floor(Math.random() * 900);
+  const dir = tmp(t), port = 16000 + Math.floor(Math.random() * 398);
   const srv = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', ENGINE: 'mock', DATA_DIR: dir, EVENT_CONFIG: 'test/fixtures/event.json', GLOSSARY: path.join(dir, 'glossary.json'), ADMIN_TOKEN: 't', INGEST_TOKEN: 't', PUBLIC_URL: '', TUNNEL: '', UPDATE_CHECK: '0' }, stdio: ['ignore', 'pipe', 'ignore'] });
   let out = '';
   srv.stdout.on('data', (b) => { out += b; });

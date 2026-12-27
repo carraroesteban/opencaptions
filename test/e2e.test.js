@@ -10,7 +10,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 
 const SPEED = 3; // replay the recorded session 3× faster than real time
-const PORT = 21000 + Math.floor(Math.random() * 2000);
+const PORT = 16400 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Tests never write to config/: the agenda and glossary live in the temp data dir.

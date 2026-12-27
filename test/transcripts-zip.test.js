@@ -12,7 +12,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { Zip, ZipTooLarge, crc32, safeName } from '../src/zip.js';
 
-const PORT = 29000 + Math.floor(Math.random() * 2000);
+const PORT = 22800 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const ADMIN = 'admin-password-for-zip-tests', CREW = 'crew-password-for-zip-tests';
 let srv, dataDir;

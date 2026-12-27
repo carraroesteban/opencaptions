@@ -14,7 +14,7 @@ const { splitLine, cutPieces, buildCues, sentences, placeTranslation, parseTime,
 const { withAsrSlot } = await import('../src/local/asr.js');
 
 const SAMPLE = 'samples/talk-en.wav'; // 59 s, 16 kHz mono
-const PORT = 31000 + Math.floor(Math.random() * 2000);
+const PORT = 20000 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const ADMIN = 'admin-password-for-recording-tests', CREW = 'crew-password-for-recording-tests';
 let srv, dataDir, tmpDir;

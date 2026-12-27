@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const PORT = 23000 + Math.floor(Math.random() * 2000);
+const PORT = 17600 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const h = { 'content-type': 'application/json', authorization: 'Bearer t' };
 // Tests never write to config/: the agenda and glossary live in the temp data dir.

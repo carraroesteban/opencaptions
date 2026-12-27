@@ -10,7 +10,7 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 import WebSocket from 'ws';
 
-const PORT = 18000 + Math.floor(Math.random() * 2000);
+const PORT = 18000 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 // Tests never write to config/: the agenda and glossary live in the temp data dir.
 const OLD = 'aaaaaaaaaaaa'; // a version of the pages this data folder served before an update

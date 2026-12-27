@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-const PORT = 24000 + Math.floor(Math.random() * 2000);
+const PORT = 12000 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 
 /** GET with any Host and forwarded headers (fetch can't set Host). */

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const PORT = 22000 + Math.floor(Math.random() * 2000);
+const PORT = 21200 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const SHIPPED = JSON.parse(fs.readFileSync('config/event.json', 'utf8'));
 const auth = { authorization: 'Bearer t', 'content-type': 'application/json' };

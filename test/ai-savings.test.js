@@ -114,7 +114,7 @@ test('the same question about the same talk is answered once for a while; other 
 });
 
 test('a screen or phone connected to the server counts as a reader: it gets provisional translations', async () => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-readers-')), port = 23000 + Math.floor(Math.random() * 2000);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-readers-')), port = 13200 + Math.floor(Math.random() * 398);
   const srv = spawn(process.execPath, ['src/server.js', '--mock'], { env: { ...process.env, PORT: String(port), TRANSLATION_MODE: 'text', MT_PARTIAL_MS: '0', MUSIC_GUARD: 'off', DATA_DIR: dataDir, ADMIN_TOKEN: 't', INGEST_TOKEN: 't' }, stdio: 'ignore' });
   try {
     for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/healthz`)).ok) break; } catch { /* starting */ } await sleep(100); }

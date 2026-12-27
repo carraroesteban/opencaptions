@@ -10,7 +10,7 @@ import path from 'node:path';
 import WebSocket from 'ws';
 import { ffmpegBin } from '../src/pull.js';
 
-const PORT = 35000 + Math.floor(Math.random() * 2000);
+const PORT = 20800 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const h = { authorization: 'Bearer t', 'content-type': 'application/json' };

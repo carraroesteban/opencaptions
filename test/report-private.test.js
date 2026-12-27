@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 
-const PORT = 33000 + Math.floor(Math.random() * 2000);
+const PORT = 20400 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
 const ADMIN = 'admin-password-for-report-tests', CREW = 'crew-password-for-report-tests';
 let srv, dataDir;

@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const env = { ENGINE: 'mock', EVENT_CONFIG: 'test/fixtures/event.json', ADMIN_TOKEN: 't', INGEST_TOKEN: 't', PUBLIC_URL: '', GEMINI_API_KEY: '', TUNNEL: '', FALLBACK: '', FRESH: '' };
 
 async function server(extra) {
-  const port = 25000 + Math.floor(Math.random() * 2000);
+  const port = 22000 + Math.floor(Math.random() * 398);
   const p = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, ...env, PORT: String(port), HOST: '127.0.0.1', ...extra }, stdio: 'ignore' });
   const base = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {

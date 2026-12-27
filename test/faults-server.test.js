@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 
-const PORT = 45000 + Math.floor(Math.random() * 2000);
+const PORT = 17200 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`, wsBase = `ws://127.0.0.1:${PORT}`;
 const h = { authorization: 'Bearer t', 'content-type': 'application/json' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
