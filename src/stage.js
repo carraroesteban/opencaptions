@@ -399,7 +399,8 @@ export class Stage extends EventEmitter {
     // Live Translate's words come mid-sentence, its capitals are names: only engines that end a sentence at each
     // pause (Transcribe Live, the Mac's, the local one) get theirs lowered.
     const pauses = config.engine !== 'gemini' || this.transcribeOnly;
-    const names = new Set([...this.heardNames, ...this.#vocabulary().flatMap((v) => v.toLowerCase().split(/[^\p{L}\p{N}'’&-]+/u))]);
+    this.#vocabulary();
+    const names = /** @type {any} */ ({ has: (w) => this.heardNames.has(w) || this.vocab.words.has(w) });
     text = continueText(this.said, text, { names, common: pauses ? this.heardWords : undefined, lang: lang || this.speech.cur || this.source });
     for (const n of namesIn(text)) if (this.heardNames.size < 2000) this.heardNames.add(n);
     for (const w of lowerWords(text)) if (this.heardWords.size < 5000) this.heardWords.add(w);
@@ -718,13 +719,18 @@ export class Stage extends EventEmitter {
    * recognizer spell names and keeps the translator from translating them.
    */
   #vocabulary() {
+    // Asked for at every few words heard: built again only when something in it changed.
+    const from = [this.glossary.data, this.def.vocabulary, this.talk?.title, this.talk?.speaker, this.nextTalk?.title, this.nextTalk?.speaker];
+    if (this.vocab && from.every((x, i) => x === this.vocab.from[i])) return this.vocab.terms;
     const terms = [];
     for (const t of [this.talk, this.nextTalk]) {
       if (!t) continue;
       if (t.title) terms.push(t.title.slice(0, 100));
       for (const n of String(t.speaker || '').split(/\s*(?:[,;&/]|\s+(?:y|and|e)\s+)\s*/)) if (n.length > 1 && n.length <= 60) terms.push(n);
     }
-    return this.glossary.vocabulary([...(this.def.vocabulary || []), ...terms]);
+    this.vocab = { from, terms: this.glossary.vocabulary([...(this.def.vocabulary || []), ...terms]) };
+    this.vocab.words = new Set(this.vocab.terms.flatMap((v) => v.toLowerCase().split(/[^\p{L}\p{N}'’&-]+/u)));
+    return this.vocab.terms;
   }
   #refreshVocabulary() {
     const v = this.#vocabulary();

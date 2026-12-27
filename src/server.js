@@ -11,7 +11,6 @@ import { openCallApps } from './call-apps.js';
 import express from 'express';
 import compression from 'compression';
 import { WebSocketServer } from 'ws';
-import QRCode from 'qrcode';
 import './preflight.js'; // first: a data folder it can't write to ends here, with the fix
 import { config, normalizeStage, ROOM_COLORS, ROOT, langName, setEngine, writeFileAtomic, fileStages, SHIPPED_STAGES } from './config.js';
 import { Failover } from './failover.js';
@@ -47,6 +46,7 @@ import { appleSupported } from './local/apple.js';
 import { llmInfo, llmHealth, chat as localChat } from './local/llm.js';
 import { authMode, tokens, noteAuthFailure, securityHeaders, apiRateLimit, originAllowed, wsAllowed, checkPullUrl, clientIp, setTrustProxy } from './security.js';
 
+const qrcode = async () => (await import('qrcode')).default; // loaded at the first QR code
 const MAX_STAGES = Number(process.env.MAX_STAGES || 60);
 const MAX_VIEWERS = Number(process.env.MAX_VIEWERS || 5000);
 const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
@@ -1111,7 +1111,7 @@ app.post('/api/auth/passwords/:which', admin, (req, res) => {
 // Two-factor sign-in for the admin password: start (QR code for the app), confirm with a code, turn off.
 app.post('/api/auth/2fa/start', admin, async (req, res) => {
   const t = startTwoFactor();
-  res.json({ ...t, qr: await QRCode.toString(t.uri, { type: 'svg', margin: 1 }) });
+  res.json({ ...t, qr: await (await qrcode()).toString(t.uri, { type: 'svg', margin: 1 }) });
 });
 app.post('/api/auth/2fa/confirm', admin, (req, res) => {
   try { confirmTwoFactor(req.body?.code); } catch (e) { return res.status(400).json({ error: e.message }); }
@@ -1717,7 +1717,7 @@ app.put('/api/glossary', admin, unlocked, (req, res) => {
 
 app.get('/api/qr.svg', async (req, res) => {
   const text = String(req.query.text || publicUrl(req)).slice(0, 500);
-  const svg = await QRCode.toString(text, { type: 'svg', margin: 1, color: { dark: '#000000', light: '#ffffff' } });
+  const svg = await (await qrcode()).toString(text, { type: 'svg', margin: 1, color: { dark: '#000000', light: '#ffffff' } });
   res.type('image/svg+xml').set('Cache-Control', 'public, max-age=3600').send(svg);
 });
 
@@ -1997,8 +1997,12 @@ const reject = (socket, code, msg) => { socket.write(`HTTP/1.1 ${code} ${msg}\r\
 const WHO = { ingest: 'a room computer', view: 'a phone', admin: 'a dashboard' };
 const refusedAt = new Map();
 const refused = (kind, why) => {
-  if (Date.now() - (refusedAt.get(kind + why) || 0) < 60_000) return;
-  refusedAt.set(kind + why, Date.now());
+  const now = Date.now();
+  if (now - (refusedAt.get(kind + why) || 0) < 60_000) return;
+  // `why` has what the client sent (its Origin): made-up ones must fill neither the memory nor the log.
+  if (refusedAt.size >= 100) for (const [k, t] of refusedAt) if (now - t >= 60_000) refusedAt.delete(k);
+  if (refusedAt.size >= 100) return;
+  refusedAt.set(kind + why, now);
   console.log(`[connections] refused ${WHO[kind]}: ${why}`);
 };
 let viewerCount = 0;
@@ -2011,7 +2015,7 @@ server.on('upgrade', (req, socket, head) => {
   const kind = { '/ws/ingest': 'ingest', '/ws/view': 'view', '/ws/admin': 'admin' }[url.pathname];
   if (!kind) return socket.destroy();
   if (stopping) return reject(socket, 503, 'Service Unavailable');
-  if (!wsAllowed(req)) { refused(kind, `too many connections from ${clientIp(req)}`); return reject(socket, 429, 'Too Many Requests'); }
+  if (!wsAllowed(req, kind)) { refused(kind, `too many connections from ${clientIp(req)}`); return reject(socket, 429, 'Too Many Requests'); }
   if (kind !== 'view' && !originAllowed(req)) {
     refused(kind, `its page is on ${String(req.headers.origin).slice(0, 120)}, this server answers as ${String(req.headers['x-forwarded-host'] || req.headers.host).slice(0, 120)} (set PUBLIC_URL or ALLOWED_ORIGINS to the address people open)`);
     return reject(socket, 403, 'Forbidden');
@@ -2323,6 +2327,7 @@ function shutdown(code = 0) {
   tunnel.stop();
   switchers?.stop();
   for (const id of [...stages.keys()]) removeStage(id, 'server restarting');
+  store.flush(); // a last try, if the disk was failing
   let open = wss.clients.size;
   if (!open) process.exit(code);
   for (const ws of wss.clients) {

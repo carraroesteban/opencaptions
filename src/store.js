@@ -36,9 +36,13 @@ export class Store {
     if (n) console.log(`[store] retention: deleted ${n} talk(s) older than ${this.retentionDays} days`);
   }
 
-  saveError = ''; // why the last caption couldn't be saved; '' once saving works again
+  saveError = ''; // why captions can't be saved now; '' once they all are
+  #unsaved = new Map(); // captions.jsonl path → the lines a full disk or a missing folder kept out of it
+  #unsavedMeta = new Map(); // meta.json path → its text, likewise
+  #removed = new Set(); // captions.jsonl paths of deleted talks: a late translation must not bring one back
+  #retry = null;
   #summaries = new Map(); // meta.json path → { key, value }
-  #parsed = new Map(); // captions.jsonl path → { key, segs }, least recently used first
+  #parsed = new Map(); // captions.jsonl path → { key, segs, at, size, tail }, least recently used first
 
   #talkDir(stage, talk) {
     return path.join(this.dir, safe(stage), safe(talk));
@@ -47,22 +51,48 @@ export class Store {
   openTalk(stage, talk, languages) {
     if (!this.enabled) return;
     const d = this.#talkDir(stage, talk.id);
+    this.#removed.delete(path.join(d, 'captions.jsonl'));
+    const f = path.join(d, 'meta.json'), text = JSON.stringify({ stage, ...talk, languages }, null, 2);
     try {
       fs.mkdirSync(d, { recursive: true });
-      writeFileAtomic(path.join(d, 'meta.json'), JSON.stringify({ stage, ...talk, languages }, null, 2));
-    } catch (e) { this.saveError = e.message; }
+      writeFileAtomic(f, text);
+      this.#unsavedMeta.delete(f);
+    } catch (e) {
+      this.#unsavedMeta.set(f, text);
+      this.#failed(e);
+    }
   }
 
   append(stage, talkId, seg) {
     if (!this.enabled) return;
-    try {
-      fs.appendFileSync(path.join(this.#talkDir(stage, talkId), 'captions.jsonl'), JSON.stringify(seg) + '\n');
-      this.saveError = '';
-    } catch (e) {
-      // A full disk or a removed folder: rooms raise the 'not-saving' alert while it lasts (src/stage.js).
-      if (!this.saveError) console.warn('[store] append failed', e.message);
-      this.saveError = e.message;
+    const f = path.join(this.#talkDir(stage, talkId), 'captions.jsonl');
+    if (this.#removed.has(f)) return;
+    const line = JSON.stringify(seg) + '\n';
+    if (this.#unsaved.has(f)) { this.#unsaved.set(f, this.#unsaved.get(f) + line); return this.flush(); } // after the ones before it
+    try { fs.appendFileSync(f, line); } catch (e) {
+      this.#unsaved.set(f, `\n${line}`); // a full disk may have taken half a line: start on a new one
+      this.#failed(e);
     }
+  }
+
+  /** A full disk or a removed folder: rooms raise the 'not-saving' alert while it lasts (src/stage.js), and what
+   * couldn't be saved is kept in memory and tried again every 2 s. */
+  #failed(e) {
+    if (!this.saveError) console.warn('[store] can’t save, trying again every 2 s:', e.message);
+    this.saveError = e.message;
+    if (!this.#retry) this.#retry = setTimeout(() => { this.#retry = null; this.flush(); }, 2000).unref();
+  }
+
+  /** Save what couldn't be saved before. */
+  flush() {
+    if (!this.saveError) return;
+    try {
+      // Lines a full disk took before it failed are written again: same ids, so they count once when read.
+      for (const [f, text] of this.#unsavedMeta) { fs.mkdirSync(path.dirname(f), { recursive: true }); writeFileAtomic(f, text); this.#unsavedMeta.delete(f); }
+      for (const [f, lines] of this.#unsaved) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.appendFileSync(f, lines); this.#unsaved.delete(f); }
+      this.saveError = '';
+      console.log('[store] saving works again');
+    } catch (e) { this.#failed(e); }
   }
 
   /** Saved talks of a room, newest first, with their size. Cached per talk until its files change: the
@@ -96,7 +126,7 @@ export class Store {
       .sort((a, b) => b.startedAt - a.startedAt);
   }
 
-  /** The talk a room was on when the server stopped, if it was saved less than withinMs ago (as its meta.json has it). */
+  /** The talk a room was on when the server stopped, if it went on less than withinMs ago (as its meta.json has it). */
   lastTalk(stage, withinMs) {
     const d = path.join(this.dir, safe(stage));
     if (!this.enabled || !fs.existsSync(d)) return null;
@@ -104,8 +134,11 @@ export class Store {
       try {
         const { stage: _stage, languages: _languages, ...talk } = JSON.parse(fs.readFileSync(path.join(d, id, 'meta.json'), 'utf8'));
         if (talk.source === 'recording') continue; // a transcribed file, never live
-        const saved = Math.max(...['meta.json', 'captions.jsonl'].map((f) => fs.statSync(path.join(d, id, f), { throwIfNoEntry: false })?.mtimeMs ?? 0));
-        return Date.now() - saved < withinMs ? talk : null;
+        // Its last caption tells, or when it was named if nobody has spoken yet: a restart writes meta.json again.
+        const f = path.join(d, id, 'captions.jsonl'), captions = fs.statSync(f, { throwIfNoEntry: false });
+        if (Date.now() - (captions || fs.statSync(path.join(d, id, 'meta.json'))).mtimeMs >= withinMs) return null;
+        if (captions?.size && fs.readFileSync(f).at(-1) !== 10) fs.appendFileSync(f, '\n'); // killed halfway through a line
+        return talk;
       } catch { /* a damaged or stray folder */ }
     }
     return null;
@@ -126,8 +159,12 @@ export class Store {
     const d = this.#talkDir(stage, talkId);
     if (!fs.existsSync(d)) return false;
     fs.rmSync(d, { recursive: true, force: true });
-    this.#parsed.delete(path.join(d, 'captions.jsonl'));
-    this.#summaries.delete(path.join(d, 'meta.json'));
+    const f = path.join(d, 'captions.jsonl'), mf = path.join(d, 'meta.json');
+    this.#removed.add(f);
+    this.#unsaved.delete(f);
+    this.#unsavedMeta.delete(mf);
+    this.#parsed.delete(f);
+    this.#summaries.delete(mf);
     return true;
   }
 
@@ -149,21 +186,42 @@ export class Store {
     const key = `${st.mtimeMs}/${st.size}`;
     const hit = this.#parsed.get(f);
     if (hit?.key === key) { this.#parsed.delete(f); this.#parsed.set(f, hit); return hit.segs; } // most recent last
-    const lines = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    // The talk in progress only grows: parse just what was added since the last read. The last bytes read then must
+    // still be where they were (a file edited by hand is read whole).
+    let buf = null, grown = null;
+    if (hit && st.size > hit.size && hit.tail.at(-1) === 10) {
+      const from = hit.size - hit.tail.length;
+      const more = readFrom(f, from);
+      if (more.subarray(0, hit.tail.length).equals(hit.tail)) { grown = hit; buf = more.subarray(hit.tail.length); }
+    }
+    buf ??= fs.readFileSync(f);
+    const size = grown ? grown.size + buf.length : buf.length;
+    const lines = buf.toString('utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
     // A caption saved again with the same id is a correction (or a translation finished late): the newest text
     // wins, in the place where the caption was first said.
-    const at = new Map();
-    const segs = [];
+    const at = grown?.at || new Map();
+    const segs = grown ? [...grown.segs] : []; // a new array: a caller may still hold the last one
     for (const seg of lines) {
       if (seg.id == null) { segs.push(seg); continue; } // older or hand-made lines without an id: kept as they are
       const k = `${seg.channel}|${seg.id}`;
       const i = at.get(k);
       if (i === undefined) { at.set(k, segs.length); segs.push(seg); } else segs[i] = seg;
     }
-    this.#parsed.set(f, { key, segs });
+    const tail = Buffer.from(grown ? Buffer.concat([grown.tail, buf]).subarray(-64) : buf.subarray(-64));
+    this.#parsed.delete(f);
+    this.#parsed.set(f, { key, segs, at, size, tail });
     if (this.#parsed.size > 20) this.#parsed.delete(this.#parsed.keys().next().value);
     return segs;
   }
+}
+
+/** A file's bytes from `pos` to its end. */
+function readFrom(f, pos) {
+  const fd = fs.openSync(f, 'r');
+  try {
+    const buf = Buffer.alloc(fs.fstatSync(fd).size - pos);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, pos));
+  } finally { fs.closeSync(fd); }
 }
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');

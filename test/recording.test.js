@@ -156,7 +156,7 @@ test('recording: the Gemini path end to end, with a stand-in for Gemini', async 
     assert.ok(ready.estimate.usd > 0, 'Gemini: an estimate in US$');
     recs.start(c.id, { room: 'main', source: 'auto', targets: ['es', 'en'], title: 'Gemini' });
     let j;
-    for (let i = 0; i < 200 && !['done', 'failed'].includes((j = recs.get(c.id)).state); i++) await new Promise((r) => setTimeout(r, 25));
+    for (let i = 0; i < 1200 && !['done', 'failed'].includes((j = recs.get(c.id)).state); i++) await new Promise((r) => setTimeout(r, 25)); // the encoder runs at low priority
     assert.equal(j.state, 'done', j.error);
     const audio = requests.find((r) => Array.isArray(r.contents));
     const part = audio.contents[0].parts[0].inlineData;

@@ -62,7 +62,7 @@ See [Security](../security-guide.md) for the full threat model.
 | `RATE_LIMIT_API` | `300` | State-changing `/api/*` requests allowed per client IP per 60 s window (`GET`/`HEAD` and localhost are exempt). |
 | `RATE_LIMIT_AUTH_FAIL` | `20` | Failed sign-in attempts allowed per client IP and browser (user agent) per 10-minute window before `429`. Per browser so that one person guessing at a venue, where everyone shares one IP, doesn't lock out the crew. |
 | `RATE_LIMIT_AUTH_FAIL_IP` | `100` | Failed sign-in attempts per client IP per 10 minutes, whatever the browser. |
-| `RATE_LIMIT_WS` | `6000` | WebSocket upgrade attempts allowed per client IP per 60 s window. High by default because venue Wi-Fi puts hundreds of phones behind one public IP; only this connection-flood limit and the two above apply to public viewer traffic — per-viewer caption traffic itself is never rate-limited. |
+| `RATE_LIMIT_WS` | `6000` | WebSocket upgrade attempts allowed per client IP per 60 s window, counted apart for phones, room computers and dashboards (so phones never lock out a room's computer). High by default because venue Wi-Fi puts hundreds of phones behind one public IP; only this connection-flood limit and the two above apply to public viewer traffic — per-viewer caption traffic itself is never rate-limited. |
 
 ### AI provider
 

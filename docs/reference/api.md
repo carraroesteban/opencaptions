@@ -94,7 +94,7 @@ Every JSON error response has the shape:
 |---|---|---|---|
 | API requests | `RATE_LIMIT_API` | 300 / 60 s | State-changing (non-`GET`/`HEAD`) requests under `/api`. Skipped for trusted localhost. Exceeding it returns `429 {"error":"too many requests"}` with `Retry-After: 60`. |
 | Failed logins | `RATE_LIMIT_AUTH_FAIL`, `RATE_LIMIT_AUTH_FAIL_IP` | 20 / 10 min per IP and browser, 100 per IP | Failed admin/ingest token checks (HTTP and WebSocket). Exceeding it returns `429 {"error":"too many failed attempts"}` with `Retry-After: 600`, *before* the real 401/close is even evaluated. |
-| WebSocket connects | `RATE_LIMIT_WS` | 6000 / 60 s | Every `/ws/*` upgrade attempt, any kind. Exceeding it rejects the upgrade with HTTP `429`. |
+| WebSocket connects | `RATE_LIMIT_WS` | 6000 / 60 s | Every `/ws/*` upgrade attempt, counted apart for phones, room computers and dashboards. Exceeding it rejects the upgrade with HTTP `429`. |
 
 Viewer traffic (`GET` requests, `/ws/view` beyond the connection-flood limit above) is deliberately **not**
 rate-limited per IP — venue Wi-Fi puts hundreds of phones behind one public IP.
