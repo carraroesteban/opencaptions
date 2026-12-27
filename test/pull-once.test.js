@@ -120,7 +120,9 @@ test('PullSource: a live stream that ends is reconnected; a media file over http
     const a = new PullSource(/** @type {any} */ (live), `${at}/live`); // no media extension: a stream (Icecast, HLS…)
     const file = fakeStage();
     const b = new PullSource(/** @type {any} */ (file), `${at}/talk.wav`);
-    await sleep(3000);
+    // ffmpeg can take seconds to start on a busy computer: wait for both results, not a fixed time.
+    for (const end = Date.now() + 20_000; Date.now() < end && !(live.attached >= 2 && file.logs.some((l) => /pull finished/.test(l)));) await sleep(50);
+    await sleep(1500); // longer than the 1 s retry: a file that wrongly reconnects shows here
     a.stop();
     b.stop();
     assert.ok(live.attached >= 2, `the stream was reconnected: ${live.logs.join('\n')}`);
