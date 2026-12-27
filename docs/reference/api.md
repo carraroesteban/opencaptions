@@ -176,7 +176,7 @@ All of these require sign-in as admin, except the live controls the crew may als
 
 | Method & path | Notes |
 |---|---|
-| `GET /api/status` | Full snapshot: every stage's [`status()`](#stage-status-object) plus server totals. Powers the production dashboard, polled here on load and then pushed over `WS /ws/admin`. |
+| `GET /api/status` | Full snapshot: every stage's [`status()`](#stage-status-object) plus server totals and `build`: `{ version, commit, date }` of what's running (`commit` is `""` when this copy doesn't know it; not on the public `/healthz`). Powers the production dashboard, polled here on load and then pushed over `WS /ws/admin`. |
 | `PUT /api/stages/order` | Body `{ "ids": [id, …] }`: the rooms' order everywhere (the dashboard, the audience's list, the QR kit). Recorded in the history (`rooms.order`). `423` in Event mode. |
 | `POST /api/stages` | Create a room. |
 | `PATCH /api/stages/:id` | Update a room (partial body — only sent fields change). |

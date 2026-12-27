@@ -158,6 +158,23 @@ test('saved talks: a caption saved again with its id is a correction (newest tex
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('after a restart a room goes on with its last talk, unless it ended a while ago or was a recording', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-store-'));
+  try {
+    const store = new Store(dir, { enabled: true });
+    assert.equal(store.lastTalk('main', 60_000), null);
+    store.openTalk('main', { id: '2026-01-01T10', title: 'One', startedAt: 1 }, ['orig']);
+    store.openTalk('main', { id: '2026-01-01T11', title: 'Two', startedAt: 2 }, ['orig']);
+    store.openTalk('main', { id: '2026-01-01T12', title: 'A file', startedAt: 3, source: 'recording' }, ['orig']);
+    assert.deepEqual(store.lastTalk('main', 60_000), { id: '2026-01-01T11', title: 'Two', startedAt: 2 });
+    const hourAgo = new Date(Date.now() - 3600_000);
+    fs.utimesSync(path.join(dir, 'transcripts/main/2026-01-01T11/meta.json'), hourAgo, hourAgo);
+    assert.equal(store.lastTalk('main', 60_000), null, 'not an older one either');
+    store.append('main', '2026-01-01T11', { channel: 'orig', text: 'Still on.', start: 0, end: 1000 });
+    assert.equal(store.lastTalk('main', 60_000)?.title, 'Two', 'its last caption counts');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a caption that can\'t be saved is reported until saving works again', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-store-'));
   try {
