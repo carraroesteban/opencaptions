@@ -98,7 +98,7 @@ function browser() {
     const text = await r.text();
     let json = null;
     try { json = JSON.parse(text); } catch { /* not JSON */ }
-    return { status: r.status, body: json, headers: r.headers, cookies: r.headers.getSetCookie() };
+    return { status: r.status, body: json, text, headers: r.headers, cookies: r.headers.getSetCookie() };
   };
   return { call, jar };
 }
@@ -123,6 +123,13 @@ test('signing in gives an HttpOnly, SameSite=Strict cookie; the password is neve
   assert.equal((await b.call('GET', '/api/status')).status, 200);
   const me = (await b.call('GET', '/api/auth/me')).body;
   assert.deepEqual([me.role, me.via, me.label], ['admin', 'session', 'Ana’s laptop']);
+  assert.equal(typeof me.setup.done, 'boolean');
+  // The dashboard's page already says who it is, only to a signed-in browser, and no cache may keep that for others.
+  const page = await b.call('GET', '/admin.html');
+  assert.equal(page.headers.get('cache-control'), 'private, no-cache');
+  assert.match(page.text, /name="oc-me"/);
+  assert.doesNotMatch((await browser().call('GET', '/admin.html')).text, /name="oc-me"/);
+  assert.doesNotMatch((await browser().call('GET', `/admin.html?token=${ADMIN}`)).text, /name="oc-me"/, 'a password in the link still has to be changed for a session');
   // Stored on the server as a hash only.
   const saved = fs.readFileSync(path.join(dataDir, 'sessions.json'), 'utf8');
   assert.ok(!saved.includes(b.jar.get('oc_session')));

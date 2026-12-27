@@ -181,3 +181,15 @@ test('a failed request says why: the server message, or a plain one for a proxy 
   assert.equal(r[2], r[1], 'a 5xx without a message never shows the proxy status text');
   assert.equal(r[3], 'Not Found');
 });
+
+test('the QR code\'s address opens the room in the language it asks for, under the page\'s usual address', { skip }, async () => {
+  const p = await tab();
+  try {
+    await p.send('Page.enable');
+    await p.send('Page.navigate', { url: `${base}/s/main?lang=es` });
+    await p.until("document.querySelectorAll('#text span[data-id]').length > 0", 15000);
+    assert.equal(await p.evaluate('location.pathname + location.search'), '/watch.html?lang=es&stage=main');
+    assert.equal(await p.evaluate("document.getElementById('text').lang"), 'es');
+    assert.equal(await p.evaluate("performance.getEntriesByType('resource').filter((r) => /api\\/event/.test(r.name)).length"), 0, 'the event came with the page');
+  } finally { p.close(); }
+});

@@ -41,6 +41,7 @@ import { budgetInfo } from './budget.js';
 import { Schedule, parseSchedule } from './schedule.js';
 import { History } from './history.js';
 import { slideForViewer } from './slides.js';
+import { pageHtml, serveCode } from './pages.js';
 import { asrInfo, asrReachable } from './local/asr.js';
 import { appleSupported } from './local/apple.js';
 import { llmInfo, llmHealth, chat as localChat } from './local/llm.js';
@@ -291,25 +292,24 @@ const roomSummary = (s) => ({
   live: s.engines.size > 0 && !s.gated,
 });
 app.get('/api/instance', (req, res) => res.set('Cache-Control', 'no-store').json({ id: DATA_ID }));
-app.get('/api/event', (req, res) => {
-  res.json({
-    name: eventName(),
-    personal: personal(),
-    accent: config.event.accent,
-    publicUrl: publicUrl(req),
-    languages: config.event.languages,
-    audienceAi: audienceAiEnabled,
-    timezone: eventZone(),
-    // Before opensAt and after closesAt the audience pages show the organizers' message instead of the rooms.
-    opensAt: wallMs(setup.opensAt), closesAt: wallMs(setup.closesAt), beforeText: setup.beforeText || '', afterText: setup.afterText || '',
-    publicTranscripts: PUBLIC_TRANSCRIPTS,
-    credit: setup.credit !== false, // "Live captions by OpenCaptions" on the audience pages (Settings → Event)
-    logo: brandUrl('logo'),
-    icon: brandUrl('icon'),
-    cover: brandUrl('cover'),
-    stages: visibleStages().map(roomSummary),
-  });
+const eventInfo = (req) => ({
+  name: eventName(),
+  personal: personal(),
+  accent: config.event.accent,
+  publicUrl: publicUrl(req),
+  languages: config.event.languages,
+  audienceAi: audienceAiEnabled,
+  timezone: eventZone(),
+  // Before opensAt and after closesAt the audience pages show the organizers' message instead of the rooms.
+  opensAt: wallMs(setup.opensAt), closesAt: wallMs(setup.closesAt), beforeText: setup.beforeText || '', afterText: setup.afterText || '',
+  publicTranscripts: PUBLIC_TRANSCRIPTS,
+  credit: setup.credit !== false, // "Live captions by OpenCaptions" on the audience pages (Settings → Event)
+  logo: brandUrl('logo'),
+  icon: brandUrl('icon'),
+  cover: brandUrl('cover'),
+  stages: visibleStages().map(roomSummary),
 });
+app.get('/api/event', (req, res) => res.json(eventInfo(req)));
 
 // ---------------- the event's own pictures (Settings › Event) ----------------
 // logo: on the audience pages instead of OpenCaptions'; icon: the browser tab's, on every page; cover: the picture on
@@ -1053,11 +1053,13 @@ app.post('/api/auth/claim', (req, res) => {
   recordChange({ kind: 'event', summary: 'Admin password chosen (first run)' });
   res.set('Set-Cookie', cookie).json({ ok: true, role: 'admin', device: session.device, crew: tokens.crew });
 });
-// Who this browser is signed in as ({ role: null } when it isn't).
+/** Who this browser is signed in as ({ role: null } when it isn't), and whether the setup is finished: the dashboard needs both first. */
+const meInfo = (who) => (!who || who.role === 'ingest' ? { role: null, sso: oidcEnabled ? oidc.label : null }
+  : { role: who.role, via: who.via, label: who.label, session: who.session?.pid || null, expiresAt: who.session?.expiresAt || null, twoFactor: twoFactorOn(), sso: oidcEnabled ? oidc.label : null, setup: { done: !!setup.done, mode: setup.mode === 'personal' ? 'personal' : 'event', locked: !!setup.locked } });
 app.get('/api/auth/me', (req, res) => {
   const who = identify(req, reqUrl(req));
-  if (!who || who.role === 'ingest') return res.json({ role: null, sso: oidcEnabled ? oidc.label : null });
-  res.json({ role: who.role, via: who.via, label: who.label, session: who.session?.pid || null, expiresAt: who.session?.expiresAt || null, twoFactor: twoFactorOn(), sso: oidcEnabled ? oidc.label : null });
+  if (allows(who, 'admin')) learnAddress(req);
+  res.json(meInfo(who));
 });
 app.post('/api/auth/login', (req, res) => {
   if (!originAllowed(req)) return res.status(403).json({ error: 'refused: this request came from another website' });
@@ -1741,8 +1743,6 @@ app.get('/metrics', crew, (req, res) => { // Prometheus: send `Authorization: Be
   res.type('text/plain').send(lines.join('\n') + '\n');
 });
 
-app.get('/s/:id', (req, res) => res.redirect(`/watch.html?stage=${encodeURIComponent(req.params.id)}`));
-
 // Installable web app: "Add to home screen" on phones, its own window on desktops.
 app.get('/manifest.webmanifest', (req, res) => {
   const name = eventName();
@@ -1769,50 +1769,43 @@ app.get('/manifest.webmanifest', (req, res) => {
 app.get(['/', '/index', '/index.html', '/watch', '/watch.html', '/screen', '/screen.html', '/overlay', '/overlay.html', '/kit', '/kit.html',
   '/report', '/report.html', '/demo', '/demo.html', '/ingest', '/ingest.html', '/s/:id'], (req, res, next) => (personal() ? res.redirect('/me.html') : next()));
 
-// Audience pages: link previews (WhatsApp, Slack, LinkedIn) need the event name and an absolute image URL.
+// The pages (src/pages.js), with what each asks first already in it, instead of one more round trip: the event
+// (public/common.js getEvent) and, on the organizers' pages, who is signed in (public/signin.js whoAmI).
 const htmlEsc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const pageCache = new Map();
 const INDEX_TALKS = /^(1|on|true|yes)$/i.test(process.env.INDEX_TALKS || ''); // talk pages in search engines: the organizer's choice
-app.get(['/', '/index', '/index.html', '/watch', '/watch.html', '/talk', '/talk.html', '/talks', '/talks.html'], (req, res, next) => {
+const AUDIENCE = ['index.html', 'watch.html', 'talk.html', 'talks.html', 'screen.html', 'overlay.html'];
+app.get(['/', '/s/:id', /^\/[a-z]+(\.html)?$/], (req, res, next) => {
+  const name = req.path === '/' ? 'index.html' : req.params.id ? 'watch.html' : req.path.slice(1).replace(/(\.html)?$/, '.html');
+  let html = pageHtml(name);
+  if (!html) return next();
+  // A shared talk page previews as that talk (WhatsApp, Slack, LinkedIn), when its transcript is public.
+  const st = name === 'talk.html' && stages.get(String(req.query.stage || ''));
+  const info = st && req.query.talk && canReadTalk(req, st, String(req.query.talk)) ? talkInfo(st, String(req.query.talk)) : null;
+  if (info?.title) {
+    // Functions, not strings: a title with "$&" or "$'" must not splice the page into the preview.
+    html = html.replace(/<meta property="og:title" content="[^"]*"/, () => `<meta property="og:title" content="${htmlEsc(`${info.title}${info.speaker ? ` · ${info.speaker}` : ''}`)}"`)
+      .replace(/<meta property="og:description" content="[^"]*"/, () => `<meta property="og:description" content="${htmlEsc(`${info.stageName} · %EVENT% · ${info.languages?.length > 1 ? 'Transcript in every language / Transcripción en cada idioma' : 'Transcript / Transcripción'}`)}"`);
+  }
+  if (name === 'talk.html' && !INDEX_TALKS) html = html.replace('<head>', '<head>\n  <meta name="robots" content="noindex" />');
+  if (name === 'index.html' && brand.cover) html = html.replace('<canvas class="ix-art lines" aria-hidden="true"></canvas>', () => `<img class="ix-art" src="${brandUrl('cover')}" alt="" />`); // the event's own picture instead of the lines
+  html = withIcon(html).replaceAll('%EVENT%', () => htmlEsc(eventName()));
+  // Not a password in the link (?token=): the page changes that one for a session (public/signin.js).
+  const who = AUDIENCE.includes(name) ? null : identify(req, new URL('/', 'http://x'));
+  if (allows(who, 'admin')) learnAddress(req);
+  // Link previews need an absolute image address. An odd Host header: nothing made from it in the page.
   const origin = publicUrl(req);
-  if (!/^https?:\/\/[a-z0-9.\-:[\]]+$/i.test(origin)) return next(); // odd Host header: serve the file untouched
-  const name = req.path === '/' ? 'index.html' : req.path.slice(1).replace(/(\.html)?$/, '.html');
-  const file = path.join(ROOT, 'public', name);
-  try {
-    const { mtimeMs } = fs.statSync(file);
-    let hit = pageCache.get(file);
-    if (!hit || hit.mtimeMs !== mtimeMs) pageCache.set(file, (hit = { mtimeMs, html: fs.readFileSync(file, 'utf8') }));
-    let html = hit.html;
-    // A shared talk page previews as that talk (WhatsApp, Slack, LinkedIn), when its transcript is public.
-    const st = name === 'talk.html' && stages.get(String(req.query.stage || ''));
-    const info = st && req.query.talk && canReadTalk(req, st, String(req.query.talk)) ? talkInfo(st, String(req.query.talk)) : null;
-    if (info?.title) {
-      // Functions, not strings: a title with "$&" or "$'" must not splice the page into the preview.
-      html = html.replace(/<meta property="og:title" content="[^"]*"/, () => `<meta property="og:title" content="${htmlEsc(`${info.title}${info.speaker ? ` · ${info.speaker}` : ''}`)}"`)
-        .replace(/<meta property="og:description" content="[^"]*"/, () => `<meta property="og:description" content="${htmlEsc(`${info.stageName} · %EVENT% · ${info.languages?.length > 1 ? 'Transcript in every language / Transcripción en cada idioma' : 'Transcript / Transcripción'}`)}"`);
-    }
-    if (name === 'talk.html' && !INDEX_TALKS) html = html.replace('<head>', '<head>\n  <meta name="robots" content="noindex" />');
-    if (name === 'index.html' && brand.cover) html = html.replace('<canvas class="ix-art lines" aria-hidden="true"></canvas>', () => `<img class="ix-art" src="${brandUrl('cover')}" alt="" />`); // the event's own picture instead of the lines
-    res.type('html').set('Cache-Control', 'no-cache').send(withIcon(html)
-      .replaceAll('content="/brand/', `content="${origin}/brand/`)
-      .replaceAll('%EVENT%', htmlEsc(eventName())));
-  } catch { next(); }
+  if (/^https?:\/\/[a-z0-9.\-:[\]]+$/i.test(origin)) {
+    const embed = (key, value) => `  <meta name="oc-${key}" content="${htmlEsc(JSON.stringify(value))}" />\n`;
+    html = html.replaceAll('content="/brand/', `content="${origin}/brand/`)
+      .replace('</head>', () => `${embed('event', eventInfo(req))}${allows(who, 'crew') ? embed('me', meInfo(who)) : ''}</head>`);
+  }
+  res.type('html').set('Cache-Control', who ? 'private, no-cache' : 'no-cache').send(html);
 });
-// The event's tab icon on the other pages too (only once there is one: until then they're served as they are, below).
-app.get(/^\/(admin|demo|ingest|kit|me|overlay|report|screen|style|welcome)(\.html)?$/, (req, res, next) => {
-  if (!brand.icon) return next();
-  const file = path.join(ROOT, 'public', `${req.path.slice(1).replace(/\.html$/, '')}.html`);
-  try {
-    const { mtimeMs } = fs.statSync(file);
-    let hit = pageCache.get(file);
-    if (!hit || hit.mtimeMs !== mtimeMs) pageCache.set(file, (hit = { mtimeMs, html: fs.readFileSync(file, 'utf8') }));
-    res.type('html').set('Cache-Control', 'no-cache').send(withIcon(hit.html));
-  } catch { next(); }
-});
+app.get('/v/*file', serveCode);
 app.use(express.static(path.join(ROOT, 'public'), {
   extensions: ['html'],
-  // Fonts and pictures don't change between releases: phones keep them a day. Code and pages carry no version in
-  // their names, so they're no-cache (asked for every load, a 304 when unchanged). Not max-age=0: Cloudflare's
+  // Fonts and pictures don't change between releases: phones keep them a day. Code asked for without its version
+  // (the pages name it with one, above) is no-cache (asked for every load, a 304 when unchanged). Not max-age=0: Cloudflare's
   // default 4-hour browser cache rewrites that one, and phones kept the old version for hours after an update.
   setHeaders: (res, file) => res.setHeader('Cache-Control', /[\\/]public[\\/](fonts|brand)[\\/]/.test(file) ? 'public, max-age=86400' : 'no-cache'),
 }));
@@ -2214,6 +2207,7 @@ function onAdmin(ws, who) {
   ws.crew = who?.role !== 'admin'; // gets audio addresses without their keys
   admins.add(ws);
   sendJson(ws, { type: 'logs', logs: visibleStages().flatMap((s) => s.logs).sort((a, b) => a.t - b.t).slice(-150) });
+  sendJson(ws, { type: 'status', ...(ws.crew ? forCrew(snapshot()) : snapshot()) }); // now, not at the next second's
   // Heartbeat, like the viewers': a laptop that slept or lost the Wi-Fi without closing is dropped after ~50 s.
   let alive = true;
   ws.on('pong', () => { alive = true; });

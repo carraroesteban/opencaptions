@@ -82,6 +82,7 @@ flowchart LR
 | `src/audio.js` | PCM16 helpers: the 16 kHz format, sound level (RMS), cutting audio into 100 ms chunks |
 | `src/assist.js` | Audience assistant: *What did I miss?* summaries and *Ask the talk* answers from the transcript (Gemini Flash-Lite), cached and rate-limited, with an extractive fallback |
 | `src/schedule.js` | Agenda: parses CSV/JSON, finds the current and next talk per room; the Stage uses it to name talks automatically |
+| `src/pages.js` | Serves the pages and their code: every script and style under one version (`/v/<version>/…`, cached for good), stylesheets joined, compressed once, and the last five versions kept for pages left open across an update |
 | `public/` | Vanilla JavaScript pages (audience, transcripts, projector, overlay, ingest, dashboard, wizard, event report, demo, style editor), with no build step. `smooth.js` paces words at the speaker's rate and rolls lines up TV-style on every caption display; `speak.js` reads captions aloud with the device's voice. |
 | `scripts/` | The starter the desktop apps run (`start.js`), headless agent, feed, load test, multi-room latency test, Gemini check, local mode launcher (`local.js`), bundled speech server (`local-asr-server.js`) and local check; developer tools for the downloads, icons, diagrams and the accessibility check |
 | `deploy/desktop/` | The Mac app and the Windows launcher, their icons and "Read me" files, packaged by `scripts/package-desktop.js` |
@@ -93,7 +94,7 @@ Every page, who opens it and where it goes next. In Just for me, the event's pag
 | Page | Who | How they get there | Leads to | When something is wrong |
 |---|---|---|---|---|
 | `/` † | Audience | The event's address | A room's captions; the transcripts | |
-| `/s/<room>` † | Audience | The QR code or the address on the room's poster | `/watch.html?stage=<room>` | |
+| `/s/<room>` † | Audience | The QR code or the address on the room's poster | It is `/watch.html?stage=<room>`, at a shorter address | |
 | `/watch.html` † | Audience | A room on `/`, or the QR code | The transcript, *What did I miss?*, the floating window | No room, or an unknown one: back to `/`. A break or music: a banner says so. |
 | `/talks.html`, `/talk.html` | Audience, organizers | `/`, a room's page, the dashboard | A talk's transcript, downloads | Transcripts closed to the audience: only the ones they may read are listed (the talk in progress, or none) |
 | `/screen.html` † | The projector | a room's **Screens & QR** in the dashboard | | A break: a card with the time and the next talk |

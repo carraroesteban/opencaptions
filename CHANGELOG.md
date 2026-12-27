@@ -13,6 +13,10 @@ All notable changes to this project are documented in this file. The format foll
 - **The agenda updates itself from Sessionize or a calendar.** **Agenda → Import → Update automatically** reads the link again every 10 minutes and saves what changed (talks moved, renamed or added), recorded in History like any agenda. A link that can't be read keeps the agenda as it was, and the switch says when it last checked and what went wrong.
 
 - **Which build is running, and when Docker has a newer one.** The startup log and **Settings** show the version, commit and date (or say the build is unknown). In Docker, the dashboard now compares builds, not only version numbers: when a newer image exists it names both, says that restarting the container doesn't update it, and **How to update…** has the commands for Compose and `docker run`. The check still sends nothing about you or the install. `OPENCAPTIONS_TAG` in `.env` pins the image, and [Before an event](docs/deployment.md#before-an-event) is the checklist.
+### Changed
+
+- **Pages open much faster on slow venue Wi-Fi.** With 300 ms per round trip and 1.6 Mbit/s, the first caption after scanning a room's QR shows in 2.6 s instead of 3.9 s, and in 1.3 s instead of 3.8 s on later visits; the dashboard in 3.1 s instead of 4.8 s, then 1.3 s instead of 3.9 s. Phones keep the pages' scripts and styles until an update changes them, ask for all of them at once, and find the event's details already in the page. A page left open during an update goes on with its own files, never a mix of old and new.
+- **A room's QR code opens its captions directly.** `/s/<room>` answers with the page instead of a redirect, and keeps parameters such as `?lang=es`, which the redirect dropped.
 
 ### Fixed
 

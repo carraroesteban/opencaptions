@@ -7,6 +7,12 @@ import { floatingCaptions } from '/floating.js';
 import { Pacer } from '/smooth.js';
 import { Speaker, canSpeak } from '/speak.js';
 const $ = (id) => document.getElementById(id);
+// The QR code's short address (/s/<room>) opens this page itself; from here on it's the page's usual one.
+const short = location.pathname.match(/^\/s\/([^/]+)/);
+if (short) {
+  qs.set('stage', decodeURIComponent(short[1]));
+  history.replaceState(null, '', `/watch.html?${qs}`);
+}
 const stageId = qs.get('stage');
 if (!stageId) location.href = '/';
 const calm = matchMedia('(prefers-reduced-motion: reduce)'); // no glide, no crossfade (style.css stops the CSS ones)
@@ -30,9 +36,12 @@ for (const d of ['dlg-ai', 'dlg-set']) { const c = creditLink(ev, 'phone'); if (
 // The event's own logo (Settings › General) in the header; OpenCaptions keeps a line under the waiting screen.
 if (ev.logo) Object.assign($('ev-logo'), { src: ev.logo, alt: ev.name }).classList.remove('hidden');
 // The room's colour (the same as on the dashboard and the list of rooms) washes the header; the captions stay plain.
-const hue = ev.stages.find((s) => s.id === stageId)?.hue;
+const room = ev.stages.find((s) => s.id === stageId);
+const hue = room?.hue;
 if (hue) document.querySelector('.w-head').classList.add(`rc-${hue}`);
 let lang = qs.get('lang') || store.get(`lang.${stageId}`) || store.get('lang') || null;
+// The first time, the phone's own language: asked for from the start, not once the room has answered (onHello checks it).
+if (room && (!lang || !room.languages.includes(lang))) lang = myLang(room.languages);
 let dual = store.get('dual', false);
 let size = store.get('size', 24);
 let listening = false;
@@ -237,6 +246,10 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('pageshow', (e) => { if (e.persisted) comeBack(); });
 
 let langsKey = '';
+function myLang(langs) {
+  const pref = (navigator.language || 'es').slice(0, 2);
+  return langs.includes(pref) ? pref : 'orig';
+}
 function onHello(m) {
   const sameTalk = !!hello && hello.talk === m.talk; // a reconnect in the same talk: keep the scrollback (CaptionState.load)
   if (hello && !sameTalk) { for (const s of Object.values(states)) s.clear(); for (const p of Object.values(pacers)) p.clear(); toast(t('talkChanged')); } // a new talk while away
@@ -249,8 +262,7 @@ function onHello(m) {
   setTalk(m.stage.title, m.stage.speaker);
   const langs = m.stage.languages;
   if (!lang || !langs.includes(lang)) {
-    const pref = (navigator.language || 'es').slice(0, 2);
-    const next = langs.includes(pref) ? pref : 'orig';
+    const next = myLang(langs);
     if (next !== lang) { lang = next; return resubscribe(); }
   }
   // The same languages as before (every language switch answers with a hello): leave the control alone, its thumb is gliding.
