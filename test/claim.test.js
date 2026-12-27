@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stop } from './helpers/stop.js';
 
 const PORT = 15200 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -29,7 +30,7 @@ const post = (url, body, b = base) => fetch(b + url, { method: 'POST', headers: 
 const claimOf = async (b = base) => (await (await fetch(`${b}/api/auth/config`)).json()).claim;
 
 before(() => start(tmp(), PORT));
-after(() => { for (const s of servers) s.kill(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+after(async () => { await Promise.all(servers.map(stop)); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
 test('a new install asks for the admin password once: the first to choose it is in, and it then works to sign in', async () => {
   assert.equal(await claimOf(), 'open');

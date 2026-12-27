@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { stop } from './helpers/stop.js';
 
 const PORT = 12400 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -49,8 +50,8 @@ before(async () => {
   throw new Error('server did not start');
 });
 
-after(() => {
-  srv?.kill();
+after(async () => {
+  await stop(srv);
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 

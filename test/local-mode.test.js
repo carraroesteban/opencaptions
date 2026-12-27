@@ -8,6 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { LocalMode } from '../src/local/mode.js';
+import { stop } from './helpers/stop.js';
 
 const quietUi = () => {};
 const until = async (check, ms = 5000) => {
@@ -90,7 +91,7 @@ test('the dashboard button switches a server without a key to this computer, wit
     },
     stdio: 'ignore',
   });
-  t.after(() => { srv.kill(); fake.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+  t.after(async () => { await stop(srv); fake.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
   const api = async (method, url) => (await fetch(base + url, { method, headers: { authorization: 'Bearer t' } })).json();
   await until(async () => { try { return (await fetch(`${base}/healthz`)).ok; } catch { return false; } }, 10000);
 

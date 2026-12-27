@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { stop } from './helpers/stop.js';
 
 const SPEED = 3; // replay the recorded session 3× faster than real time
 const PORT = 16400 + Math.floor(Math.random() * 398);
@@ -49,8 +50,8 @@ before(async () => {
   view.close();
 });
 
-after(() => {
-  srv?.kill();
+after(async () => {
+  await stop(srv);
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 

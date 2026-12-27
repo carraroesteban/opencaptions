@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stop } from './helpers/stop.js';
 
 const PORT = 18800 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -34,7 +35,7 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 100));
   }
 });
-after(() => { srv?.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 let nextId = 1;
 const rpc = (method, params, token = CREW) => fetch(`${base}/mcp`, {

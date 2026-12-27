@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fromWall } from '../src/agenda-import.js';
+import { stop } from './helpers/stop.js';
 
 const PORT = 16800 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -28,7 +29,7 @@ before(async () => {
   }
   throw new Error('server did not start');
 });
-after(() => { srv?.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 test('a wall-clock time in a zone, across a DST change', () => {
   assert.equal(fromWall(Date.UTC(2026, 10, 12, 10, 0), 'America/Mexico_City'), Date.UTC(2026, 10, 12, 16, 0));

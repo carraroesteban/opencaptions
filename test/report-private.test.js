@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { stop } from './helpers/stop.js';
 
 const PORT = 20400 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -55,7 +56,7 @@ before(async () => {
   // The personal room exists in event mode too (its captions are private there): created as Just for me does.
   assert.equal((await call('POST', '/api/stages', { id: 'me', name: 'Just for me', targets: ['en'] })).status, 200);
 });
-after(() => { srv?.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 test('report in event mode: the event’s rooms, never the personal room’s calls', async () => {
   const r = await report();

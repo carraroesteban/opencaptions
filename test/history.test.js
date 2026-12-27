@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { stop } from './helpers/stop.js';
 
 const PORT = 17600 + Math.floor(Math.random() * 398);
 const base = `http://127.0.0.1:${PORT}`;
@@ -28,7 +29,7 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 100));
   }
 });
-after(() => { srv?.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await stop(srv); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 test('a deleted room goes to the trash and comes back exactly as it was', async () => {
   await api('PATCH', '/api/stages/room-a', { name: 'Hall A', targets: ['es', 'en', 'pt'] });
