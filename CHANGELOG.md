@@ -12,6 +12,11 @@ All notable changes to this project are documented in this file. The format foll
 - **When the audience pages open and close.** **Settings → Event → When the audience pages open** takes an opening and a closing date and time, with a message for before ("Live captions will show here when the event starts") and one for after ("Thanks for being part of it!"), each your own text or a standard one in the reader's language. Before and after, the home page shows the message (and the start time) instead of the rooms; a room's QR leads there. At the opening time the rooms show by themselves, and a phone that scanned a room's QR goes on to that room. The crew, signed in, still gets in to test.
 - **The agenda updates itself from Sessionize or a calendar.** **Agenda → Import → Update automatically** reads the link again every 10 minutes and saves what changed (talks moved, renamed or added), recorded in History like any agenda. A link that can't be read keeps the agenda as it was, and the switch says when it last checked and what went wrong.
 
+### Changed
+
+- **Pages open much faster on slow venue Wi-Fi.** With 300 ms per round trip and 1.6 Mbit/s, the first caption after scanning a room's QR shows in 2.6 s instead of 3.9 s, and in 1.3 s instead of 3.8 s on later visits; the dashboard in 3.1 s instead of 4.8 s, then 1.3 s instead of 3.9 s. Phones keep the pages' scripts and styles until an update changes them, ask for all of them at once, and find the event's details already in the page. A page left open during an update goes on with its own files, never a mix of old and new.
+- **A room's QR code opens its captions directly.** `/s/<room>` answers with the page instead of a redirect, and keeps parameters such as `?lang=es`, which the redirect dropped.
+
 ### Fixed
 
 - **Back-to-back talks now switch on their own.** A room used to move on to the agenda's next talk only after 30 s of silence, and gave up after 45 minutes. When speakers and the host handed over without a break, the room stayed on the first talk. Now, once the next talk's start time has passed, the room switches at the first 2-second pause. With no pause, it switches anyway after 5 minutes (**Settings → Event → Moving on to the next talk**: 2, 5, 10 or 15 minutes, or never without a pause; `AGENDA_FORCE_MIN` and `AGENDA_PAUSE_SEC` in `.env`).

@@ -148,9 +148,18 @@ export function creditLink(ev, ref) {
   return a;
 }
 
+/**
+ * What the server already put in the page (src/server.js): "event", "me". Once: the next time it's asked for, it may
+ * have changed. Not after Back: the browser may show the page as it was. null when there's nothing.
+ */
+export function embedded(key) {
+  const m = document.querySelector(`meta[name="oc-${key}"]`);
+  m?.remove();
+  return m && performance.getEntriesByType('navigation')[0]?.type !== 'back_forward' ? JSON.parse(m.content) : null;
+}
+
 export async function getEvent() {
-  const r = await fetch('/api/event');
-  const ev = await r.json();
+  const ev = embedded('event') || await (await fetch('/api/event')).json();
   setAccent(ev.accent);
   try { eventZone = new Intl.DateTimeFormat('en', { timeZone: ev.timezone }).resolvedOptions().timeZone; } catch { eventZone = undefined; }
   return ev;

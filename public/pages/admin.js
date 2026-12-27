@@ -280,12 +280,9 @@ const api = async (method, url, body, { quiet = false } = {}) => {
   return j;
 };
 // First run: the welcome wizard asks for the event name, rooms and languages before showing the dashboard.
-try {
-  const setup = await api('GET', '/api/setup', null, { quiet: true });
-  if (!setup.done && !qs.has('dashboard') && !isCrew) { location.replace('/welcome.html'); await new Promise(() => {}); }
-  if (setup.mode === 'personal' && !isCrew) { location.replace('/me.html'); await new Promise(() => {}); } // "just for me"
-  setLocked(!!setup.locked);
-} catch { /* signed out meanwhile: askToken() shows the sign-in */ }
+if (!me.setup.done && !qs.has('dashboard') && !isCrew) { location.replace('/welcome.html'); await new Promise(() => {}); }
+if (me.setup.mode === 'personal' && !isCrew) { location.replace('/me.html'); await new Promise(() => {}); } // "just for me"
+setLocked(me.setup.locked);
 // Signed out (expired, or signed out from another device): one sign-in screen, then start over.
 let signingIn = false;
 function askToken() {

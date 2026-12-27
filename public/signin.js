@@ -3,7 +3,7 @@
 // Nothing is kept in localStorage and no password stays in a link: an old ?token= link, or a password a previous
 // version stored in this browser, is swapped for a session and forgotten.
 import { LANG, prefsControls } from '/prefs.js';
-import { store, copyText, esc } from '/common.js';
+import { store, copyText, esc, embedded } from '/common.js';
 
 const T = {
   es: {
@@ -86,7 +86,7 @@ async function login(body) {
 }
 
 /** Who this browser is signed in as: { role: 'admin' | 'crew' | null, label, via, twoFactor, sso }. */
-export const whoAmI = () => fetch('/api/auth/me').then((r) => r.json());
+export const whoAmI = async () => embedded('me') || (await fetch('/api/auth/me')).json();
 
 export async function signOut() {
   await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
@@ -122,6 +122,7 @@ async function signedIn() {
     if (r.body.need === 'code') prefill = handed;
   }
   await signInScreen({ message, password: prefill });
+  embedded('event'); // it may have waited here for hours: the page asks again
   me = await whoAmI();
   return me;
 }
