@@ -99,7 +99,7 @@ In `text` mode (the default) each room keeps one Gemini Live session open, and t
 | Model | `gemini-3.5-transcribe-live` | `gemini-3.5-live-translate-preview` (`GEMINI_MODEL`) |
 | Cost per room-hour of speech | about **US$ 0.54** (US$ 0.005 per minute of audio in, about US$ 0.004 of text out) | about US$ 2.21 (it also speaks a translation) |
 | Translated voice in headphones (🎧) | no | yes, in the first caption language |
-| A speaker who switches language mid-talk | captions keep working; the switched-to language's track shows a "translation" into the same language | shown as spoken |
+| A speaker who switches language mid-talk | shown as spoken; the app tells the language from the words, so an answer of one or two unusual words can keep the previous language | shown as spoken |
 | Captions while text translation is rate-limited | that language waits | Live Translate's own translation fills in for the first language |
 
 Prices from Google's pricing page of 9 October 2026. Both take the same glossary and language hint. Transcribe Live connections last about 10 minutes; the app opens a fresh one each time and holds the audio meanwhile. `live` and `hybrid` rooms always use Live Translate: they need its voice.
@@ -119,7 +119,7 @@ TRANSCRIBE_MODEL=off
 | Words wrong (English / Spanish sample) | 0–1.1 % / 0 % | 0.6–2.2 % / 0 %: one real slip ("listen" for "listened"), the rest were missing spaces, now fixed |
 | Speech → first provisional words | 2.8–3.3 s | **1.2–1.3 s** |
 | Speech → finished text (median) | 3.2–3.3 s | 2.9–3.3 s (p90 9.5 s on the talk with long sentences) |
-| Language of each piece of speech | yes | **no**: the app tells it from the words (`src/langid.js`), so the speaker's own language is shown as spoken, not translated into itself |
+| Language of each piece of speech | yes | **no**: the app tells it from the words, adding up what each one says (`src/langid.js`), so the speaker's own language is shown as spoken, not translated into itself |
 | Usage reported in the session | yes, but it doesn't add up to the bill | none: check Google's billing page |
 
 On its own, Transcribe Live waits for a long silence before finishing text (23 s and 48 s on the samples, whose pauses are 0.3–0.6 s), and it ignores `VAD_SILENCE_MS`. So the app tells it when the speaker stops, after 0.3 s of quiet (`VAD_SILENCE_MS` if set), which is how Google says to make it finish text at once ("hybrid VAD"). That brought finished text down to Live Translate's delay.
