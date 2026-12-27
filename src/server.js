@@ -925,7 +925,7 @@ app.post('/api/stages/:id/ask', getStage, async (req, res) => {
   if (!info) return res.status(404).json({ error: 'unknown talk' });
   try {
     const ip = clientIp(req), browser = String(req.body?.client || '');
-    res.json(await ask({ segs: talkSegs(st, talkId), lang, question: req.body?.question, ip, clientKey: /^[\w-]{8,40}$/.test(browser) ? `${ip}|${browser}` : ip, title: info.title }));
+    res.json(await ask({ segs: talkSegs(st, talkId), key: `${st.id}/${talkId}`, lang, question: req.body?.question, ip, clientKey: /^[\w-]{8,40}$/.test(browser) ? `${ip}|${browser}` : ip, title: info.title }));
   } catch (e) {
     res.status(e.status || 500).json({ error: e.status ? e.message : 'internal error' });
   }
@@ -2115,6 +2115,7 @@ function onView(ws, url) {
     const langs = (url.searchParams.get('langs') || url.searchParams.get('lang') || 'orig').split(',').filter(Boolean);
     const map = Object.fromEntries(langs.map((l) => [l, st.channelFor(l)]));
     subs = [...new Set(Object.values(map))];
+    st.readers.set(ws, subs);
     const a = url.searchParams.get('audio');
     audioCh = a && a !== '0' && a !== 'orig' ? st.channelFor(a) : null;
     if (!st.audioLangs.includes(audioCh)) audioCh = null; // only languages with a Live voice session
@@ -2190,6 +2191,7 @@ function onView(ws, url) {
     clearInterval(ping);
     st.soundListeners.delete(sound);
     st.viewers--;
+    st.readers.delete(ws);
     viewerCount--;
     st.off('caption', onCaption);
     st.off('audio', onAudio);

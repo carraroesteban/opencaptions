@@ -40,15 +40,15 @@ export class CaptionTrack extends EventEmitter {
     this.#arm();
   }
 
-  /** Replace the whole current segment (provisional sentence translation), or commit it with final=true. */
-  replace(text, { final = false, lang = null } = {}) {
+  /** Replace the whole current segment (provisional sentence translation), or commit it with final=true. `start`: when it began, if before now. */
+  replace(text, { final = false, lang = null, start = null } = {}) {
     clearTimeout(this.timer);
     this.timer = null;
     this.interimText = ''; // provisional words shown before the language was known: the translation takes over
     text = (text || '').trim();
     if (!text) return;
     const now = this.clock();
-    if (!this.cur) this.cur = { id: `${this.channel}-${Date.now().toString(36)}-${++this.seq}`, raw: '', start: now, end: now, lang };
+    if (!this.cur) this.cur = { id: `${this.channel}-${Date.now().toString(36)}-${++this.seq}`, raw: '', start: start ?? now, end: now, lang };
     this.cur.raw = text;
     this.cur.end = now;
     if (lang) this.cur.lang = lang;
