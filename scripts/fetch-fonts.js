@@ -18,7 +18,6 @@ const SUBSETS = new Set(['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext', 'gree
 const FONTS = [
   // The interface (loaded by tokens.css through brand.css).
   { key: 'atkinsonnext', css: 'brand', family: 'Atkinson+Hyperlegible+Next:ital,wght@0,400..800;1,400..800', ofl: 'atkinsonhyperlegiblenext' },
-  { key: 'bricolage', css: 'brand', family: 'Bricolage+Grotesque:opsz,wght@12..96,800', ofl: 'bricolagegrotesque' },
   // Caption and reading fonts (loaded on demand by loadFont() in common.js).
   { key: 'inter', family: 'Inter:wght@300..800', ofl: 'inter' }, // also the interface font since 2.0 (tokens.css): 300 for headlines
   { key: 'atkinson', family: 'Atkinson+Hyperlegible:wght@400;700', ofl: 'atkinsonhyperlegible' },

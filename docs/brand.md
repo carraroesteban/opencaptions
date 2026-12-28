@@ -48,7 +48,7 @@ An event can set its own highlight color with `accent` in `config/event.json`. T
 - **Inter**: the whole interface, headlines and the wordmark included (`--font-display` and `--font`). Headlines are light (300; small titles 450), text 400 and labels 500. Labels and buttons are in sentence case.
 - **Atkinson Hyperlegible Next 400/700**: the default caption font on the projector and the stream overlay (`--cap-font`; the style editor offers the others). On phones, captions use Inter, or Atkinson Hyperlegible or Lexend from the reader's **Aa** settings.
 
-They are served by OpenCaptions itself from `public/fonts/` (downloaded once with their licenses by `scripts/fetch-fonts.js`), so no page contacts Google and they work on a venue network without internet. The optional caption fonts in the style editor are served the same way. Bricolage Grotesque, the earlier headline font, is still there for the titles of the social video (`scripts/compose-social.js`); no page uses it.
+They are served by OpenCaptions itself from `public/fonts/` (downloaded once with their licenses by `scripts/fetch-fonts.js`), so no page contacts Google and they work on a venue network without internet. The optional caption fonts in the style editor are served the same way.
 
 ## Light and dark
 

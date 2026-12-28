@@ -1,5 +1,5 @@
 // Words as the AI sends them → captions with one space between words and capitals only where they belong.
-// The fragments are real (gemini-3.5-transcribe-live and -live-translate-preview on samples/tor-talk.wav, 2026-10-25,
+// The fragments are real (gemini-3.5-transcribe-live and -live-translate-preview on a real talk, 2026-10-25,
 // and the glued text of 2026-10-09 runs): a regression here is glued or mis-capitalized captions at an event.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

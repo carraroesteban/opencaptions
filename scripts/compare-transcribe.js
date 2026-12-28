@@ -116,7 +116,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     console.error('✗ GEMINI_API_KEY is not set (.env or data/secrets.json). This compares two Gemini models with your key.');
     process.exit(1);
   }
-  const files = arg('files', ['samples/talk-en.wav', 'samples/talk-es.wav', 'samples/tor-talk.wav'].filter((f) => fs.existsSync(f)).join(',')).split(',');
+  const files = arg('files', ['samples/talk-en.wav', 'samples/talk-es.wav'].filter((f) => fs.existsSync(f)).join(',')).split(',');
   const ids = process.argv.includes('--new') ? Object.keys(LIVE_MODELS)
     : arg('models', '').split(',').filter(Boolean);
   const models = ids.length ? ids.map((id) => ({ id, transcribeOnly: /transcribe/.test(id) }))

@@ -1,3 +1,7 @@
+# Working notes, not documentation
+/*_PLAN*.md
+/*_REPORT*.md
+
 # Dependencies, secrets and runtime data (transcripts, settings, passwords)
 node_modules/
 .env
@@ -6,7 +10,10 @@ config/schedule.json
 *.log
 .DS_Store
 
-# Large sample files fetched for latency tests (scripts/fetch-samples.sh)
+# Your own test recordings: only the bundled talks are committed
+samples/*.wav
+!samples/talk-en.wav
+!samples/talk-es.wav
 samples/*.mp3
 samples/*.m4a
 samples/*.webm
