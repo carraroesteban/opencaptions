@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [1.2.0] - 2026-12-28
 
-Two people speaking two languages no longer break the captions, a crash or restart in the middle of a talk no longer loses it, pages open much faster on slow venue Wi-Fi, captions only costs about 30% less, and the dashboard says which build is running. Nothing to change when updating ([upgrade notes](docs/upgrading.md#11--12)).
+Two people speaking two languages no longer break the captions (in our test with overlapping voices, the words lost went from 52 % to 18 %), a crash or restart in the middle of a talk no longer loses it, pages open much faster on slow venue Wi-Fi, captions only costs about 30% less, and the dashboard says which build is running. Nothing to change when updating ([upgrade notes](docs/upgrading.md#11--12)).
 
 ### Added
 
@@ -18,7 +18,7 @@ Two people speaking two languages no longer break the captions, a crash or resta
 
 ### Changed
 
-- **Captions only now listens with Transcribe Live 1** (`gemini-transcribe-live-1`): about US$ 0.38 per room-hour instead of 0.54, and it hears far more when people talk over each other. Rooms already set to **Captions only** move to it too. A model named in `TRANSCRIBE_MODEL` or `event.json` stays; `TRANSCRIBE_MODEL=gemini-3.5-transcribe-live` goes back.
+- **Captions only now listens with Transcribe Live 1** (`gemini-transcribe-live-1`): about US$ 0.38 per room-hour instead of 0.54, and it hears far more when people talk over each other: in our test with a Spanish and an English computer voice, 18 % of the words were never heard, instead of 52 % ([the comparison](docs/latency.md), Gemini 4 Live Translate included). Rooms already set to **Captions only** move to it too. A model named in `TRANSCRIBE_MODEL` or `event.json` stays; `TRANSCRIBE_MODEL=gemini-3.5-transcribe-live` goes back.
 - **No provisional translations for languages nobody is reading.** While a sentence is being spoken, only the languages open on a phone, the projector, the overlay or an embedded page get provisional translations. Every finished sentence is still translated into every language, so transcripts, exports, connectors and webhooks are the same; the dashboard's preview of a language nobody reads moves a sentence at a time.
 - **The same question asked again within 45 seconds** about the same talk (or the same event) gets the same answer, without asking the AI again.
 - **Pages open much faster on slow venue Wi-Fi.** With 300 ms per round trip and 1.6 Mbit/s, the first caption after scanning a room's QR shows in 2.6 s instead of 3.9 s, and in 1.3 s instead of 3.8 s on later visits; the dashboard in 3.1 s instead of 4.8 s, then 1.3 s instead of 3.9 s. Phones keep the pages' scripts and styles until an update changes them, ask for all of them at once, and find the event's details already in the page. A page left open during an update goes on with its own files, never a mix of old and new.

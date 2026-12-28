@@ -117,12 +117,18 @@ If Google refuses the new model, or it keeps failing or hears nothing while peop
 
 **Two people, two languages** (26 December 2026, real API, Spanish and English computer voices, 1 to 3 runs each):
 
-| | 3.5 Transcribe Live | Transcribe Live 1 |
-|---|---|---|
-| Words in the wrong language: interview / rapid turns | 0 % / 2 % | 0 % / 2 % |
-| Talking over each other: words never heard | 52 % | 18 % |
+| | Before 1.2 (3.5 Transcribe Live) | 1.2 with 3.5 Transcribe Live | 1.2 with Transcribe Live 1 (default) | 1.2 with Gemini 4 Live Translate |
+|---|---|---|---|---|
+| Talking over each other: words never heard | 52 % | 52 % | **18 %** | 11 % |
+| Talking over each other: words in the wrong language | 0 % | 0 % | 0 % | 2–6 % |
+| Rapid turns: words never heard | 0–2 % | 0–2 % | **0 %** | 6 % |
+| Rapid turns: words in the wrong language | 17–25 % | 2 % | **2 %** | 9–12 % |
+| Interview: words in the wrong language | 0–8 % | 0 % | **0 %** | not measured |
+| Cost per room-hour of speech | US$ 0.54 | US$ 0.54 | **US$ 0.38** | US$ 2.21 |
 
-It names the language of each piece, but sometimes one for two people's sentences, or a language nobody speaks: the app checks it against the words.
+Gemini 4 Live Translate hears a little more when voices overlap, but loses words in quick turns and mixes the languages more, at almost six times the price: that's why it isn't the default. These are three short scripted conversations; real voices, microphones and room noise will give other numbers.
+
+Transcribe Live 1 names the language of each piece, but sometimes one for two people's sentences, or a language nobody speaks: the app checks it against the words.
 
 To choose, open the dashboard's **Settings → AI → Speech model**: **Captions only** (Transcribe Live) or **Captions + translated voice** (Live Translate). Running rooms reconnect with it at once (captions pause a few seconds; the dashboard asks first while a room is live), the choice is kept in `data/setup.json` and **History** can undo it. Or fix it in `.env`, and the dashboard then shows it without letting anyone change it:
 

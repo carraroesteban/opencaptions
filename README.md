@@ -168,6 +168,8 @@ A speech model transcribes each room continuously; each sentence is translated w
 
 Silence is never billed; a translated voice in headphones (🎧) brings Gemini to about US$ 2.2. On your own computer, plan on about one room per laptop. More options compared: [the website](https://opencaptions.kvza.ar/alternatives/).
 
+When two people talk over each other in two languages, the new default speech model missed 18 % of the words in our test with computer voices; the one before missed 52 % ([how it was measured](docs/latency.md)).
+
 For example, a 40-minute talk captioned from English into Spanish costs about **US$ 0.60** with Gemini. The dashboard shows a running cost estimate for every room.
 
 ## Privacy and security
