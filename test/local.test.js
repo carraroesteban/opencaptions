@@ -12,7 +12,7 @@ const llm = await import('../src/local/llm.js');
 const { translateText } = await import('../src/translate.js');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const SCRIPT = 'welcome everyone to horizon summit today we talk about care at a distance and why the best technology is the one patients barely notice a few years ago a nurse in a small town had to drive two hours to show a test result'.split(' ');
+const SCRIPT = 'welcome everyone to opencaptions live today we talk about care at a distance and why the best technology is the one patients barely notice a few years ago a nurse in a small town had to drive two hours to show a test result'.split(' ');
 
 // Speech chunk k carries the value 1000 + 10k in every sample (loud enough to count as speech); silence is 0.
 const speech = (k) => { const b = Buffer.alloc(3200); for (let i = 0; i < 1600; i++) b.writeInt16LE(1000 + 10 * k, i * 2); return b; };

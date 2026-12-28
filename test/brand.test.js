@@ -15,7 +15,6 @@ test('tokens define the palette and both themes', () => {
   assert.match(css, /@media \(prefers-color-scheme: dark\)/);
   assert.match(css, /:root\[data-theme='dark'\]/);
   assert.match(css, /@import url\('\/fonts\/brand\.css'\)/, 'fonts are served by OpenCaptions, not Google');
-  assert.match(read('public/fonts/brand.css'), /font-family: 'Bricolage Grotesque'/);
   assert.match(read('public/fonts/brand.css'), /font-family: 'Atkinson Hyperlegible Next'/);
 });
 

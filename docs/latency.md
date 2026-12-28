@@ -177,7 +177,7 @@ Try one change at a time and compare the dashboard latency over a few minutes of
 ## Measure it yourself
 
 - **One room:** `npm run check` prints time-to-first-text for a 25-second sample. In local mode, `npm run local -- --check` prints word error rate and how far the captions trail the speaker.
-- **Live Translate vs Transcribe Live:** `npm run compare-transcribe` plays the bundled talks (English, Spanish, and `samples/tor-talk.wav` if it's there) through both models at once in real time. For each, it prints the words right against the talk's script, the delay from speech to first caption, the language reported per piece, and the cost per hour from the usage Google reports. It takes about 5 minutes and costs about US$ 0.25. With `-- --new` it plays them through Google's newer models too, four at once (about US$ 0.45), and `-- --models <a,b>` compares the ones you name. The report goes to `data/transcribe-compare-*.json`.
+- **Live Translate vs Transcribe Live:** `npm run compare-transcribe` plays the bundled talks (English and Spanish) through both models at once in real time. For each, it prints the words right against the talk's script, the delay from speech to first caption, the language reported per piece, and the cost per hour from the usage Google reports. It takes about 2 minutes and costs about US$ 0.10. With `-- --new` it plays them through Google's newer models too, four at once (about US$ 0.20), and `-- --models <a,b>` compares the ones you name. The report goes to `data/transcribe-compare-*.json`.
 - **Live:** open `/demo.html?mode=mic`, speak and read the delay shown on screen.
 - **Many rooms at once, with real talks:**
 

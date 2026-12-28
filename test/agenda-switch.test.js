@@ -1,4 +1,4 @@
-// The agenda's next talk when speakers hand over with no silence (Nerdearla 2026: the room never went quiet for
+// The agenda's next talk when speakers hand over with no silence (seen at a live event: the room never went quiet for
 // 30 s, so it stayed on the first talk all afternoon). The room must switch at a short pause, or at the deadline.
 // The real server with the simulated AI; audio goes in through the ingest WebSocket like on event day.
 import { test, before, after } from 'node:test';
