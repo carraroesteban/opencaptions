@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/). Before 1.0, minor versions could include breaking changes, and they are marked **Breaking**.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-28
+
+Two people speaking two languages no longer break the captions, a crash or restart in the middle of a talk no longer loses it, pages open much faster on slow venue Wi-Fi, captions only costs about 30% less, and the dashboard says which build is running. Nothing to change when updating ([upgrade notes](docs/upgrading.md#11--12)).
 
 ### Added
 

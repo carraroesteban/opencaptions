@@ -12,6 +12,20 @@ Every update keeps your settings, passwords, rooms and transcripts: they live in
 | Docker Compose | `docker compose up -d` (it gets the newest release). Building it yourself: `git pull && docker compose up -d --build` |
 | The published Docker image | `docker rm -f opencaptions`, then the same `docker run --pull always …` line again |
 
+## 1.1 → 1.2
+
+**Nothing to change in your settings.** Your `.env`, `config/` files and data folder work as they are.
+
+**New settings, all optional** ([`.env.example`](../.env.example)): `AGENDA_PAUSE_SEC` (2) and `AGENDA_FORCE_MIN` (5), for when a room moves on to the agenda's next talk, and `OPENCAPTIONS_TAG`, to keep Docker Compose on one build during an event.
+
+**What you'll notice:**
+
+- **Captions only listens with Google's newer model,** Transcribe Live 1: about US$ 0.38 per room-hour instead of 0.54. If `TRANSCRIBE_MODEL` or `event.json` names a model, that one stays. If Google refuses the new one, the room uses the one before by itself.
+- **Two languages in one room** switch by what is being said. Choose in the room's settings the languages people will speak: with Transcribe Live, words tagged as any other language are checked against those.
+- **Provisional translations only in the languages someone has open.** Finished sentences are still translated into all of them.
+- **A restart in the middle of a talk continues the same talk,** unless nobody spoke for 5 minutes.
+- **Settings shows the version, commit and date of the build.** In Docker, restarting a container doesn't update it: use the command above.
+
 ## 1.0 → 1.1
 
 **Nothing to change in your settings.** Your `.env`, `config/` files and data folder work as they are.
