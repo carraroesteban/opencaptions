@@ -14,7 +14,7 @@
 >
 > New in 1.0: the speaker's slide on every phone with its text translated; tap any word in the captions to have it explained from what the speaker said; and a question box across every room and talk of the event, answered with links to the exact moment.
 >
-> Numbers, measured: first words about 1 s after they're said, the finished sentence about 3 s; translations 3–6 s. About US$0.54 per room-hour of speech with Gemini, plus about 0.50 per extra language, nothing while the room is silent. 30 simultaneous rooms on one laptop in a test. On a Mac with macOS 26 it can run entirely on Apple's own speech recognition and translation: free per hour, nothing leaves the building.
+> Numbers, measured: first words about 1 s after they're said, the finished sentence about 3 s; translations 3–6 s. About US$0.38 per room-hour of speech with Gemini, plus about 0.50 per extra language, nothing while the room is silent. 30 simultaneous rooms on one laptop in a test. On a Mac with macOS 26 it can run entirely on Apple's own speech recognition and translation: free per hour, nothing leaves the building.
 >
 > Stack: plain JavaScript, no build step, no database (JSONL files per talk), 7 runtime dependencies, over 320 tests, every page checked against WCAG 2.2 AA. MIT.
 >

@@ -11,5 +11,5 @@ A real screen recording with sound: the moment that sells it is hearing a speake
 | 15–25 | The slide changes on the projector; the phone's Slide sheet shows it translated | "The slide too." |
 | 25–35 | Tapping a word in the captions; the explanation | "A word you don't know? Tap it." |
 | 35–45 | The transcripts page: a question to the whole event, the answer and the link to the moment | "After the talk, ask the whole event." |
-| 45–55 | The dashboard with rooms live; the cost on the report | "One laptop runs every room. About fifty cents an hour, or free on a Mac." |
+| 45–55 | The dashboard with rooms live; the cost on the report | "One laptop runs every room. About forty cents an hour, or free on a Mac." |
 | 55–60 | The logo and the address | "OpenCaptions. Free and open source." |
