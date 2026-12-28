@@ -53,7 +53,7 @@ Short, personal, one ask, written as you. Change the first sentence for each one
 
 > Subject: Free live captions and translation for every room of {conference}
 >
-> Hi, I'm Esteban Carraro. I built OpenCaptions, an open-source tool that captions and translates every room of an event live: attendees scan a QR code and read in their language, also on the stage screen and the stream. About US$0.54 per room-hour with Gemini, or free on a Mac; it runs on a laptop at the venue.
+> Hi, I'm Esteban Carraro. I built OpenCaptions, an open-source tool that captions and translates every room of an event live: attendees scan a QR code and read in their language, also on the stage screen and the stream. About US$0.38 per room-hour with Gemini, or free on a Mac; it runs on a laptop at the venue.
 >
 > Would you try it for one track of {conference}? I'll help set it up and stay on call that day. Demo on your phone: https://try-opencaptions.kvza.ar/s/main
 >

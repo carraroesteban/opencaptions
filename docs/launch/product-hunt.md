@@ -8,6 +8,6 @@
 
 **Description:**
 
-> Your audience scans a QR code and reads every talk live, in their language, on their own phone. Also on the stage screen and in your livestream. New in 1.0: the speaker's slide translated on every phone, tap any word to have it explained, and ask the whole event a question. Free and open source; about US$0.54 per room-hour with Gemini, or free on a Mac.
+> Your audience scans a QR code and reads every talk live, in their language, on their own phone. Also on the stage screen and in your livestream. New in 1.0: the speaker's slide translated on every phone, tap any word to have it explained, and ask the whole event a question. Free and open source; about US$0.38 per room-hour with Gemini, or free on a Mac.
 
 **Maker's first comment:** the Show HN first comment, shortened to its first three paragraphs, ending with what feedback you want.

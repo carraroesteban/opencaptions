@@ -6,7 +6,7 @@ One community a day, after Hacker News. Say you're the author in the first line,
 
 > **OpenCaptions — self-hosted live captions and translation for events** (I'm the author)
 >
-> One Node.js server (laptop, mini PC or Docker), no database. Each room's audio comes from a computer by the sound desk, a browser tab, or an SRT/RTMP/HLS stream; phones scan a QR code and read the captions in their language. Transcripts are JSONL files on your disk; audio is never stored. Cloud AI is Gemini (about US$0.54 a room-hour) or fully local: Whisper + Ollama, or Apple's speech on a Mac. MIT, Docker image, `docker compose up -d`.
+> One Node.js server (laptop, mini PC or Docker), no database. Each room's audio comes from a computer by the sound desk, a browser tab, or an SRT/RTMP/HLS stream; phones scan a QR code and read the captions in their language. Transcripts are JSONL files on your disk; audio is never stored. Cloud AI is Gemini (about US$0.38 a room-hour) or fully local: Whisper + Ollama, or Apple's speech on a Mac. MIT, Docker image, `docker compose up -d`.
 > Live demo (a recorded talk on a loop): https://try-opencaptions.kvza.ar/s/main · Repo: https://github.com/carraroesteban/opencaptions
 
 ## r/accessibility
@@ -21,7 +21,7 @@ One community a day, after Hacker News. Say you're the author in the first line,
 
 ## r/eventprofs
 
-> **Captioning every room of a conference for about US$0.54 per room-hour — open-source tool, AMA**
+> **Captioning every room of a conference for about US$0.38 per room-hour — open-source tool, AMA**
 >
 > For organizers: QR posters per room, captions on the projector and in the OBS/vMix stream, alerts on your phone when a room loses its sound, an agenda that names the transcripts, an event report with each talk's audience and cost. Runs on a laptop at the venue. What would you need to try it at your next event?
 
